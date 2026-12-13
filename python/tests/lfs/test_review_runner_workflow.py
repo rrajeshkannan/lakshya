@@ -129,3 +129,36 @@ def test_compensating_turn_restores_earlier_allocation_without_erasing_history(t
     with (directory / "reconciliation_ledger.csv").open(newline="") as f:
         rows = list(csv.DictReader(f))
     assert {row["turn"] for row in rows} == {"1", "2", "3"}
+
+
+def test_cli_review_then_lts_consumes_approved_capital(tmp_path):
+    from datetime import date
+    from decimal import Decimal
+    from lts.runner import run_lts_transition
+
+    data, directory = _fixture(tmp_path)
+    positions = data / "lps" / "positions.csv"
+    original = positions.read_bytes()
+    _run(data, "init")
+    template = directory / "simulation_input_latest.csv"
+    header = "purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct\n"
+    template.write_text(header + "A,80,5,,\n")
+    _run(data, "turn", "--input", str(template))
+    template.write_text(header + "B,,,100,100\n")
+    _run(data, "turn", "--input", str(template))
+    _run(data, "commit")
+    publication = json.loads((data / "lfs" / "reviewed_capital.json").read_text())
+    assert publication["working_revision"] == 2
+    result = run_lts_transition(
+        purposes_path=data / "lfs" / "purpose.csv",
+        positions_path=positions,
+        purpose_summaries_path=data / "lfs" / "purpose_summaries.csv",
+        transactions_path=data / "lps" / "absent-transactions.csv",
+        fund_scope_path=data / "lps" / "absent-scope.csv",
+        as_of=date.fromisoformat(AS_OF),
+    )
+    assert {row.purpose: row.target_capital for row in result.formation.rows} == {
+        "A": Decimal("80"), "B": Decimal("220")
+    }
+    assert positions.read_bytes() == original
+    assert result.reviewed_capital_sha256

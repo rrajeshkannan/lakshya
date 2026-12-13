@@ -3,7 +3,7 @@
 This module validates the economic allocation boundary before any taxation,
 transaction mechanics, or execution constraints are introduced.
 
-The allocation is Purpose-owned: each Purpose's observed current capital is
+The allocation is Purpose-owned: each Purpose's committed target capital is
 allocated across its selected TARGET ISINs using the already-selected FINAL
 weights. Tax consequences are deliberately outside this contract and must not
 rewrite the pre-tax allocation.

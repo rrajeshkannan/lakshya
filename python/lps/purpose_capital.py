@@ -19,7 +19,7 @@ REQUIRED_POSITION_FIELDS = {
 OPTIONAL_POSITION_FIELDS = {"slice"}
 
 
-def purpose_capital_from_positions(path: Path) -> dict[str, float]:
+def exact_purpose_capital_from_positions(path: Path) -> dict[str, Decimal]:
     """Aggregate valued Positions into Purpose capital.
 
     Only established Positions with an accepted Purpose and market value
@@ -49,7 +49,12 @@ def purpose_capital_from_positions(path: Path) -> dict[str, float]:
                 raise ValueError(f"Invalid market value for Position: {row}")
             result[purpose] = result.get(purpose, Decimal("0")) + value
 
-    return {purpose: float(value) for purpose, value in sorted(result.items())}
+    return dict(sorted(result.items()))
 
 
-__all__ = ["purpose_capital_from_positions"]
+def purpose_capital_from_positions(path: Path) -> dict[str, float]:
+    """Convert exact observed capital for floating-point analytical consumers."""
+    return {purpose: float(value) for purpose, value in exact_purpose_capital_from_positions(path).items()}
+
+
+__all__ = ["purpose_capital_from_positions", "exact_purpose_capital_from_positions"]

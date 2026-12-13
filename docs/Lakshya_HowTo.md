@@ -56,13 +56,13 @@ python -m lfs.review_runner review --as-of "$AS_OF"
 # Only when the human is satisfied and both pools are reconciled:
 python -m lfs.review_runner commit --as-of "$AS_OF"
 # Review and persist the intended annual state (section 10).
-# Proceed to LTS only after confirming the committed-capital handoff is supported.
+# Confirm the reviewed-capital publication is COMMITTED before proceeding to LTS.
 python -m lts.runner --as-of "$AS_OF"
 ```
 
 Replace the entire example filename (including <range>) with the actual filename; angle-bracket placeholders are not shell arguments. The five runner entry points remain the same; the review runner has multiple subcommands and may be called many times.
 
-**Current capability boundary:** The reviewer-workflow increment supplies snapshots and comparisons. The reviewed-capital handoff to LTS is a separate increment (FUN-001); do not use the old LTS runner to execute a plan after redistributing capital in staging. Additional resource injections, fund-level SIP/lump-sum plans, retained attribution promotion, and full multi-slice CAS reconciliation are subsequent increments, not commands that exist today. Consult the engineering understanding document and merged release state before proceeding with those operations.
+**Current capability boundary:** The reviewer-workflow increment supplies snapshots and comparisons. FUN-001 carries committed existing capital to LTS through `data/lfs/reviewed_capital.json`. The installed code must include both increments for this combined workflow. Additional resource injections, fund-level SIP/lump-sum plans, retained attribution promotion, and full multi-slice CAS reconciliation are subsequent increments, not commands that exist today. Consult the engineering understanding document and merged release state before proceeding with those operations.
 
 ---
 
@@ -389,7 +389,7 @@ A,,,100,100
 
 After each edit, run `python -m lfs.review_runner turn --as-of "$AS_OF" --input "output/purpose_staging/$AS_OF/simulation_input_latest.csv"`. Inspect the entire family, not just the edited Purposes. The runner updates the template for the next turn and preserves the exact submitted input in the immutable snapshot. An untouched Purpose is still present in the whole-family review.
 
-When pools are partially unallocated, balances carry forward. Acquisition percentages share the pool at the start of that acquisition phase (after releases), rather than being applied to a shrinking balance. If you wish to restore an earlier allocation, read its `simulations/turn_NNN/purposes_staged.csv` and `staging_state.json`, compare with the latest, release excess from current recipients and acquire the required shares of each available pool. Inspect the resulting amounts and correct any residual through another turn. Do not overwrite the working files with the earlier snapshot. There is no automatic restore-by-turn command yet. Turn 3 above achieves the same financial state as Turn 1, but both Turn 2 and Turn 3 remain in the history.
+When pools are partially unallocated, balances carry forward. Acquisition percentages share the pool at the start of that acquisition phase (after releases), rather than being applied to a shrinking balance. If you wish to restore an earlier allocation, read its `simulations/turn_NNN/purposes_staged.csv` and `staging_state.json`, compare with the latest, release excess from current recipients and acquire the required shares of each available pool. Inspect the resulting amounts and correct any residual through another turn. Do not overwrite the working files with the earlier snapshot. There is deliberately no automatic restore-by-turn command: for an annual exercise the human-approved compensating turn is sufficient, preserves the history and avoids additional implementation complexity. Turn 3 above achieves the same financial state as Turn 1, but both Turn 2 and Turn 3 remain in the history.
 
 ## 7B. Read the consequences before choosing another turn
 
@@ -423,7 +423,7 @@ Before promotion, the authoritative Purpose file is backed up as:
 purposes_before_commit.csv
 ```
 
-The committed intent fields (name, due, desired, monthly_plan) are promoted to `data/lfs/purpose.csv`. The reviewed-capital publication and its LTS consumption are the separate FUN-001 increment. Until that contract is available in the installed revision, capital redistribution must not be assumed to reach LTS. No LPS holdings are changed by this commit.
+The committed intent fields (name, due, desired, monthly_plan) are promoted to `data/lfs/purpose.csv`. The separately persisted `data/lfs/reviewed_capital.json` contains reviewed capital, exact reconciled TARGET amounts, as-of, working revision and source hashes. It survives clearing output and is part of the annual reviewed data. No LPS holdings are changed by this commit. A publication marked PREPARING is incomplete and LTS refuses to consume it. Inspect the backup and working revision; restore the pre-commit intent if needed and deliberately repeat review. Do not bypass the incomplete publication.
 
 A non-zero pool blocks the commit. This prevents an incomplete redistribution from silently becoming authoritative.
 
@@ -435,6 +435,7 @@ Confirm:
 
 - staging state is `COMMITTED`;
 - `data/lfs/purpose.csv` contains the intended state; and
+- `data/lfs/reviewed_capital.json` is COMMITTED and has the matching as-of and working revision; and
 - `purposes_before_commit.csv` exists in the staging workspace.
 
 ---
@@ -473,6 +474,8 @@ The durable annual state is reviewed authoritative input plus structured review 
 ---
 
 # 11. CURRENT → TARGET
+
+For new reviews, LTS requires a valid committed reviewed-capital publication. A missing or stale publication is an error. For a historical archive predating FUN-001, the explicit command `python -m lts.runner --as-of YYYY-MM-DD --legacy-current-capital` permits replay using unchanged factual CURRENT capital only when the publication is absent. Never use this flag to bypass a new review; a stale or incomplete publication is rejected even with the flag.
 
 **Stop the annual-review workflow here before beginning transition analysis.** The CURRENT → TARGET stage is deliberately separate from LFS-Main and Purpose Staging.
 
@@ -557,7 +560,7 @@ data/lps/positions.csv + transactions + NAV
         ↓
 Economic CURRENT at the shared as-of
         ↓
-data/lfs/purpose_summaries.csv weights × Purpose capital
+data/lfs/purpose_summaries.csv weights × committed reviewed TARGET capital
         ↓
 RETAIN / REDEEM / REDEEM_LOCKED / INVEST
         ↓
@@ -711,6 +714,7 @@ PURPOSE STAGING
 [ ] Commit Purpose Staging
     python -m lfs.review_runner commit --as-of YYYY-MM-DD
 [ ] CHECKPOINT: confirm authoritative Purpose state + backup
+[ ] Confirm reviewed_capital.json is COMMITTED with the correct as-of and revision
 [ ] Privately preserve dated per-turn review history
 
 HISTORICAL MEMORY

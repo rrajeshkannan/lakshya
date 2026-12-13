@@ -3,9 +3,9 @@
 **Release:** Production v1.0.0
 **Valuation as-of:** 2026-09-30
 **Recorded:** 2026-10-01
-**Status:** The five-runner sweep completes. LTS artifacts are a human review plan, not an execution instruction. `pytest python/tests/` passed 408 tests across `lps`, `lfs`, `lts`, and `core`.
+**Status:** The five-runner sweep completes. LTS artifacts are a human review plan, not an execution instruction. `pytest python/tests/` passed 409 tests across `lps`, `lfs`, `lts`, and `core`.
 
-This document is the current implementation-status companion to the design documents. It records what the code does now. It is not a second architecture.
+This document records the Production v1.0.0 implementation and validated sweep, not a new architecture. Commands and results below are the historical release record. For subsequent reviewed-capital handoff requirements and the explicit legacy replay option, follow [HowTo](Lakshya_HowTo.md) and [Engineering Understanding](Lakshya_Engineering_Understanding.md).
 
 ---
 

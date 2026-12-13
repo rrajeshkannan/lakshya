@@ -38,6 +38,11 @@ def _fixture(tmp_path: Path) -> Path:
             f'{name},10,"X|X=1.0000",1\n',
             encoding="utf-8",
         )
+    (review / "purpose_summaries.csv").write_text(
+        "as_of,purpose,primary_winner\n"
+        + "".join(f"2026-09-06,{name},X|X=1.0000\n" for name in ["A","B"]),
+        encoding="utf-8",
+    )
     output = tmp_path / "output"
     output.mkdir()
     for name in ("A", "B"):

@@ -463,10 +463,10 @@ LTS is not another portfolio optimizer.
 The LFS output is intentionally semantic:
 
 ```text
-Purpose → Composition
+Purpose → (committed TARGET capital, selected Composition)
 ```
 
-It preserves Purpose identity even when multiple Purposes select the same Composition.
+It preserves Purpose identity even when multiple Purposes select the same Composition. LFS publishes reviewed allocation and exact reconciled TARGET amounts in `data/lfs/reviewed_capital.json`, bound to the committed working revision, as-of, factual Position file, intent file and FINAL summary. LTS validates that contract before allocating; the sum of TARGET capital equals economic CURRENT. CURRENT attribution is never changed by publishing intent. `purpose.csv` remains intent-only and the existing FINAL summary remains the selection authority. The explicit legacy replay path is described in the HowTo.
 
 It does **not** contain Position IDs, Investor/Folio assignments, tax treatment, or transaction instructions.
 

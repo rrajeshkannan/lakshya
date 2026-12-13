@@ -113,7 +113,7 @@ Composition evidence is expensive. A restart must reuse only valid evidence and 
 
 Source: [decomposition history](architecture/resilient_pipeline_decomposition.md), [completion markers](../python/lfs/mission/stage_checkpoint.py), [resilient pipeline](../python/lfs/mission/resilient_pipeline.py).
 
-## 5. Open functional investigation FUN-001: approved capital does not reach TARGET
+## 5. FUN-001: approved capital must reach TARGET
 
 **Confirmed static trace at the source baseline.** No production run or personal financial data is needed to expose the gap.
 
@@ -137,11 +137,11 @@ flowchart TD
 
 Illustrative units only. A proposed correction must keep LPS factual Position attribution unchanged until source evidence and human acceptance establish the actual transition. The existing intent-only Purpose file should not gain a second factual capital field.
 
-### Proposed correction (not implemented in this change)
+### Correction implemented in the FUN-001 review increment
 
 Extend C3 Formation Intent with a durable, explicit reviewed target-capital allocation (or exact reallocation deltas). Bind it to the as-of, committed staging revision, source Position evidence, committed intent and selected FINAL evidence. Keep economic CURRENT and reviewed TARGET capital separate in the LTS builder. Validate purpose coverage, finite/nonnegative amounts, total capital conservation, and provenance; do not silently fall back to the old allocation if a committed allocation is missing or stale. Define a deliberate legacy/no-redistribution path for existing production archives. Use Decimal and an explicit residual policy so cent-rounded staging values reconcile with exact LPS valuation rather than causing false conservation failures. The target artifact must survive clearing output and must not automatically update LPS.
 
-Before implementation, establish how a newly committed allocation interacts with FINAL's previous qualification and the reviewer's accepted observed-terrain status; preserve the human gate rather than silently rerunning selection. Verify the cascade and reconciliation across a transferred-capital scenario.
+The existing selected FINAL formation remains unchanged during review. Recomputed achievability is reviewer evidence; commit remains the human acceptance gate and does not silently rerun selection. The new regression covers reviewed transfer into cascade slices; subsequent reconciliation and promotion remain a separate lifecycle review.
 
 Acceptance scenarios: unchanged allocation; nonzero capital transfer with unchanged SIP; SIP-only adjustment; fully funded zero-capital Purpose where allowed; stale/missing/corrupted provenance; rounding residual; uncommitted staging; restart and idempotence; locked holdings; preservation of factual LPS files; and full production regression.
 
@@ -156,7 +156,7 @@ The baseline CI recorded 409 passing tests on 2026-10-01. Tests establish observ
 | MAT-001 | Closed by owner decision AD-001; preserve native NAV aggregation |
 | MAT-002 | Review non-finite values in dominance and NAV validation |
 | MAT-003 | Owner-approved singleton correction; separately examine one-spoke and multi-candidate zero-variance cases |
-| FUN-001 | Confirmed missing staged-capital handoff; design correction above |
+| FUN-001 | Implemented durable reviewed-capital handoff; see regression tests and release validation |
 | FUN-002 | Historical reconstruction currently carries present attribution and reconstructs primary physical holdings; examine multi-slice semantics |
 | FUN-003 | Domain permits zero-position Purpose; loaders require capital evidence |
 | FUN-004 | Review replacement of an outstanding transition manifest and replay/reconciliation boundaries |
@@ -168,3 +168,36 @@ The baseline CI recorded 409 passing tests on 2026-10-01. Tests establish observ
 | DOC | Separate stable rationale from release-specific validation, stale paths and duplicated historical appendices |
 
 The engineering objective is to preserve intent, challenge implementation, and eliminate unnecessary complexity. Do not treat smaller source size, fewer files or fewer tests as independent measures of success.
+
+### FUN-001 implementation record
+
+The new `data/lfs/reviewed_capital.json` publication preserves the reviewed capital in cents and exact reconciled TARGET allocation, along with the as-of, revision and Position, intent and FINAL hashes. LTS validates this input before constructing formation intent. No-op reviews preserve exact CURRENT amounts; transfers carry each Purpose's sub-cent valuation remainder, and a fully released Purpose receives exactly zero. Cumulative cent-rounded acquisitions conserve the staging pool. A PREPARING publication blocks LTS after an interrupted commit; recovery is deliberate, not automatic. Legacy archives require an explicit CLI opt-in if the publication is absent. Stale publications never fall back. Existing FINAL winners and lot-lock/cascade rules are unchanged. Later promotion of retained Purpose attribution and transition-manifest lifecycle remain separate investigations.
+
+## 7. Owner-confirmed decisions for subsequent increments (2026-12-13)
+
+These decisions extend the rationale without claiming the planned features are implemented.
+
+| Decision | Intent |
+|---|---|
+| AD-004–006 | Freeze FINAL during staging; human alone chooses relative Purpose funding priorities; show the consequences of every completed turn. |
+| AD-007–009 | Admit explicitly declared additional lump-sum and monthly resources via existing common pools, including zero; new funding is intent, not LPS wealth. LTS should produce separate existing-portfolio transition, additional lump-sum and future SIP plans. |
+| AD-010/011 | Both new lump-sum and monthly SIP investments follow 50:50 funding between Amma and Appanna. Prefer Purpose-dedicated folios for new investments; use proposal placeholders for not-yet-established folios. |
+| AD-012–014 | Annual allocation treats the existing family book as one kitty without historic Slice constraints. Between annual reviews preserve accepted Slices; promote purely internal reattribution by explicit human acceptance, with observed physical units unchanged. Ambiguous subsequent physical evidence requires human reconciliation. |
+| AD-015 | Preserve turn history and reverse decisions through ordinary compensating release/acquisition turns. No automatic restore command: annual manual effort is preferable to additional complexity. |
+
+### Increment register
+
+- [x] 01 — Systemic knowledge and singleton FINAL (PR #8).
+- [x] 02 — Reviewer experience, immutable turns, comparisons and annual operator runbook (PR #10).
+- [ ] 03 — Reviewed existing-capital handoff (PR #9; pending combined validation and human merge).
+- [ ] 04 — Additional resource introduction and accounting.
+- [ ] 05 — New lump-sum investment line items with prospective folio identities.
+- [ ] 06 — Monthly SIP line items with Purpose-dedicated folios and 50:50 Investor funding.
+- [ ] 07 — Retained Slice attribution promotion.
+- [ ] 08 — Preserve accepted Slices through routine CAS imports.
+- [ ] 09 — Physical settlement lifecycle and replay safety.
+- [ ] 10 — Human reconciliation of ambiguous observations.
+- [ ] 11 — Remaining technical and functional debts in section 6.
+- [ ] 12 — Resilience-led decomposition and simplification.
+
+Preserve the full turn history privately as described in the operator runbook. Each increment must update the applicable techno-functional contracts and the annual operating procedure. The runbook must not promise future functionality as current behaviour.

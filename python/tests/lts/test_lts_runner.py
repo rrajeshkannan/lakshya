@@ -35,6 +35,7 @@ def test_runner_composes_the_cascade(tmp_path):
         purposes_path=purposes,
         positions_path=positions,
         purpose_summaries_path=summaries,
+        allow_legacy_current_capital=True,
     )
 
     assert result.lot_locks_applied is False
@@ -66,6 +67,7 @@ def test_runner_excludes_zero_unit_inactive_records(tmp_path):
         purposes_path=purposes,
         positions_path=positions,
         purpose_summaries_path=summaries,
+        allow_legacy_current_capital=True,
     )
 
     assert result.current_input.diagnostics.total_records == 4
@@ -92,6 +94,7 @@ def test_runner_rejects_unattributed_positions(tmp_path):
             purposes_path=purposes,
             positions_path=positions,
             purpose_summaries_path=summaries,
+        allow_legacy_current_capital=True,
         )
 
 
@@ -106,6 +109,7 @@ def test_persist_writes_only_active_artifacts(tmp_path):
         purposes_path=purposes,
         positions_path=positions,
         purpose_summaries_path=summaries,
+        allow_legacy_current_capital=True,
         as_of=date(2026, 9, 6),
     )
 

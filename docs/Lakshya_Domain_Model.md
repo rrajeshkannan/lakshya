@@ -232,7 +232,7 @@ The contract does not expose Fund Fingerprints, TEAM, COMPOSITION, MISSION, FINA
 
 **LFS → LTS**
 
-LFS supplies the selected Composition for each Purpose:
+LFS supplies the selected Composition and committed TARGET capital for each Purpose. The selected Composition mapping is illustrated below:
 
 ```text
 Formation Intent
@@ -246,7 +246,7 @@ Formation Intent
 
 The Purpose-level mapping is preserved even when several Purposes select the same Composition.
 
-A Composition contains its Team and fund weights. Contract 3 does not assign Investor, Folio, Position IDs, tax treatment, or transaction actions.
+A Composition contains its Team and fund weights. Committed TARGET capital is the reviewed allocation of the observed book, distinct from LPS factual CURRENT attribution; total capital is conserved before execution costs. The durable reviewed-capital publication binds that decision to the as-of, review revision and source evidence. Contract 3 does not assign Investor, Folio, Position IDs, tax treatment, or transaction actions.
 
 ---
 
@@ -320,7 +320,7 @@ Therefore:
 | **FINAL** | Practical compromise selection among qualified MISSION Compositions | LFS |
 | **TARGET** | Formation implied by the committed Purpose state and selected FINAL Compositions | LFS |
 | **Transition Evidence** | LPS projection consumed by LTS to understand factual Positions and relevant history | LPS → LTS |
-| **Formation Intent** | Purpose → selected Composition mapping supplied by LFS | LFS → LTS |
+| **Formation Intent** | Purpose → committed TARGET capital and selected Composition supplied by LFS | LFS → LTS |
 | **Transition Proposal** | Non-authoritative candidate transformation produced by LTS | LTS |
 | **NEW** | Proposal marker indicating that the real folio does not yet exist in the proposed Position identity | LTS |
 | **Reconciliation** | Automatic matching of newly observed factual evidence against a transition proposal | LPS / workflow |
