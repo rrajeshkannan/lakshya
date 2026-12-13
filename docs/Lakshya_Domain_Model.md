@@ -458,3 +458,7 @@ The current transition implementation reinforces, rather than replaces, the esta
 - promotion of Purpose attribution remains a human-controlled act.
 
 No new generic `Action`, `CurrentState`, or optimizer domain object is required merely because the implementation needs intermediate artifacts.
+
+### Transition Order execution lineage
+
+An LTS Transition Order identifies one proposed economic transfer, not one physical Transaction. Its source holding, planned redemption units, target Investor/Folio/ISIN/Slice and Purpose are fixed guidance. An Order may link to 0..many observed redemption Transactions and 0..many observed purchase Transactions, on different dates and interleaved; order_id is the lineage within a single transition manifest. Actual Transactions remain LPS facts; no physical unit conversion between funds. One verified purchase belongs to one order; a full aggregate redemption can be conserved across order-specific unit allocations. Human linkage confirms the target intent, and explicit CLOSE confirms execution is complete. Recorded monetary differences are evidence for review, not inferred deductions. Established Position attribution still requires LPS promotion of accepted facts; the order status alone is not a Position.

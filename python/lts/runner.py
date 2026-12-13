@@ -384,8 +384,10 @@ def write_transition_manifest(
                 f"{playbook_path} is missing columns: {', '.join(missing)}"
             )
         for index, row in enumerate(reader, start=1):
+            if "order_id" in (reader.fieldnames or ()) and row["order_id"] != f"ORD-{index:03d}":
+                raise ValueError("Playbook order ID does not match the canonical sequence.")
             orders.append({
-                "order_id": f"ORD-{index:03d}",
+                "order_id": row.get("order_id") or f"ORD-{index:03d}",
                 "source_investor": row["source_investor"],
                 "source_folio": row["source_folio"],
                 "source_isin": row["source_isin"],
@@ -405,6 +407,20 @@ def write_transition_manifest(
         "contract_version": contract_version,
         "orders": orders,
     }
+    if destination.is_file():
+        existing = json.loads(destination.read_text(encoding="utf-8"))
+        previous = existing.get("orders")
+        if not isinstance(previous, list):
+            raise ValueError("Invalid existing transition manifest; resolve before replacement.")
+        if previous:
+            # A rerun of exactly the same proposal is a no-op, not a reset.
+            keys = tuple(k for k in orders[0] if k not in ("status", "settled_at")) if orders else ()
+            if (keys and existing.get("as_of") == as_of
+                    and existing.get("contract_version") == contract_version
+                    and [{k: o.get(k) for k in keys} for o in previous]
+                    == [{k: o.get(k) for k in keys} for o in orders]):
+                return destination
+            raise ValueError("Existing transition orders must be reviewed and archived before replacing the manifest.")
     _write_text(destination, json.dumps(document, indent=2) + "\n")
     return destination
 

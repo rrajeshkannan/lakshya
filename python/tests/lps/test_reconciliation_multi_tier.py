@@ -1,236 +1,51 @@
-import json
-from decimal import Decimal
-
+"""Synthetic regression for unique and ambiguous redemption matching."""
 import pytest
 
-from lps.position_persistence import read_positions
-from lps.positions import PositionId
 from lps.reconciliation import reconcile
+from test_lps_reconciliation import book, order, saved, mapping, OPENING, SOURCE, HEADER, POSITION_HEADER
 
 
-FOLIO_A = ("Amma", "10391853 / 47", "INF109K01BL4")
-FOLIO_B = ("Amma", "12799161 / 64", "INF179K01608")
-
-POSITIONS = """investor,folio,isin,slice,units,nav,market_value,purpose
-Amma,10391853 / 47,INF109K01BL4,slice-1,4569.681,1,4569.681,Retirement
-Amma,12799161 / 64,INF179K01608,slice-1,303.000,1,303.000,Marriage
-"""
-
-TRANSACTION_HEADER = (
-    "transaction_date,event_type,investor,folio,isin,units,amount,price,source_description\n"
-)
+def make(tmp_path, quantities, redemptions):
+    orders = [order(order_id=f"ORD-{i:03d}", units_to_redeem=str(q))
+              for i, q in enumerate(quantities, 1)]
+    txs = "".join(f"2026-09-{day},Redemption,Amma,F1,SRC,-{q},,,{label}\n"
+                  for day, q, label in redemptions)
+    units = 100-sum(q for _, q, _ in redemptions)
+    return book(tmp_path, orders=orders, transactions=OPENING+txs,
+                positions=f"Amma,F1,SRC,slice-1,{units},500,{units*500},A\n")
 
 
-def _order(order_id, source, units, target, purpose):
-    investor, folio, isin = source
-    target_investor, target_folio, target_isin, target_slice = target
-    return {
-        "order_id": order_id,
-        "source_investor": investor,
-        "source_folio": folio,
-        "source_isin": isin,
-        "units_to_redeem": units,
-        "target_investor": target_investor,
-        "target_folio": target_folio,
-        "target_isin": target_isin,
-        "target_slice": target_slice,
-        "purpose": purpose,
-        "status": "PENDING",
-        "settled_at": None,
-    }
+@pytest.mark.parametrize("quantities,redemptions,count", [
+    ([10,20,30], [("07",10,"one")], 0),
+    ([10,20,30], [("07",60,"all")], 3),
+    ([10,20,40], [("07",30,"possible subset")], 0),
+    ([10,10], [("07",10,"equal orders")], 0),
+    ([10,20,30], [("07",30,"exact or subset")], 0),
+    ([10,20], [("07",10,"first"),("08",10,"second")], 0),
+    ([10,20], [("07",10,"duplicate"),("07",10,"duplicate")], 0),
+])
+def test_matching_only_when_unique(tmp_path, quantities, redemptions, count):
+    paths = make(tmp_path, quantities, redemptions)
+    before = paths["positions_path"].read_bytes()
+    result = reconcile(**paths)
+    assert result.fulfilled == count
+    assert paths["positions_path"].read_bytes() == before
+    assert reconcile(**paths).fulfilled_this_run == 0
+    if not count:
+        assert result.unresolved
 
 
-def _orders():
-    return [
-        _order("ORD-001", FOLIO_A, "1209.408", ("Amma", "11002736", "INF879O01027", "slice-1"), "Edu_B"),
-        _order("ORD-002", FOLIO_A, "3360.273", ("Appanna", "11002746", "INF879O01027", "slice-1"), "Edu_B"),
-        _order("ORD-003", FOLIO_B, "36.520", ("Amma", "11002736", "INF879O01027", "slice-4"), "Marriage"),
-        _order("ORD-004", FOLIO_B, "53.025", ("Amma", "13393503", "INF879O01100", "slice-4"), "Marriage"),
-        _order("ORD-005", FOLIO_B, "7.575", ("Amma", "51025894395 / 0", "INF966L01887", "slice-4"), "Marriage"),
-        _order("ORD-006", FOLIO_B, "90.900", ("Appanna", "11002746", "INF879O01027", "slice-4"), "Marriage"),
-        _order("ORD-007", FOLIO_B, "53.025", ("Appanna", "13394210", "INF879O01100", "slice-4"), "Marriage"),
-        _order("ORD-008", FOLIO_B, "7.575", ("Appanna", "51025826366 / 0", "INF966L01887", "slice-4"), "Marriage"),
-        _order("ORD-009", FOLIO_B, "54.380", ("Appanna", "NEW_FOLIO_1", "INF174K01LT0", "slice-1"), "Retirement"),
-    ]
-
-
-def _redemptions(*rows):
-    lines = []
-    for traded_on, source, units, description in rows:
-        investor, folio, isin = source
-        lines.append(
-            f"{traded_on},Redemption,{investor},{folio},{isin},{units},,,{description}"
-        )
-    return TRANSACTION_HEADER + "\n".join(lines) + "\n"
-
-
-def _orders_by_id(manifest_path):
-    document = json.loads(manifest_path.read_text(encoding="utf-8"))
-    return {order["order_id"]: order for order in document["orders"]}
-
-
-def _position_units(positions_path):
-    return {
-        position.id: position.units
-        for position in read_positions(positions_path)
-    }
-
-
-def _target_id(order):
-    return PositionId(
-        order["target_investor"],
-        order["target_folio"],
-        order["target_isin"],
-        order["target_slice"],
-    )
-
-
-@pytest.fixture
-def transition_book(tmp_path):
-    def build(transactions):
-        manifest_path = tmp_path / "transition_manifest.json"
-        positions_path = tmp_path / "positions.csv"
-        transactions_path = tmp_path / "transactions.csv"
-        manifest_path.write_text(
-            json.dumps(
-                {
-                    "as_of": "2026-09-06",
-                    "manifest_id": "MAN-2026-09-06-01",
-                    "contract_version": 7,
-                    "orders": _orders(),
-                },
-                indent=2,
-            )
-            + "\n",
-            encoding="utf-8",
-        )
-        positions_path.write_text(POSITIONS, encoding="utf-8")
-        transactions_path.write_text(transactions, encoding="utf-8")
-        return {
-            "manifest_path": manifest_path,
-            "positions_path": positions_path,
-            "transactions_path": transactions_path,
-        }
-
-    return build
-
-
-def _reconcile(book):
-    return reconcile(
-        manifest_path=book["manifest_path"],
-        transactions_path=book["transactions_path"],
-        positions_path=book["positions_path"],
-    )
-
-
-def test_exact_one_to_one_match(transition_book):
-    book = transition_book(
-        _redemptions(("2026-09-07", FOLIO_A, "-1209.408", "Single order redemption"))
-    )
-
-    result = _reconcile(book)
-
-    assert result.fulfilled_this_run == 1
-    orders = _orders_by_id(book["manifest_path"])
-    assert orders["ORD-001"]["status"] == "FULFILLED"
-    assert orders["ORD-001"]["settled_at"] == "2026-09-07"
-    assert orders["ORD-002"]["status"] == "PENDING"
-    units = _position_units(book["positions_path"])
-    assert units[PositionId(*FOLIO_A, "slice-1")] == Decimal("3360.273")
-    assert units[_target_id(orders["ORD-001"])] == Decimal("1209.408")
-    assert PositionId(*FOLIO_B, "slice-1") in units
-    assert units[PositionId(*FOLIO_B, "slice-1")] == Decimal("303.000")
-
-
-def test_full_folio_aggregated_match(transition_book):
-    book = transition_book(
-        _redemptions(("2026-09-08", FOLIO_B, "-303.000", "Full folio redemption"))
-    )
-
-    result = _reconcile(book)
-
-    orders = _orders_by_id(book["manifest_path"])
-    folio_orders = [orders[f"ORD-{index:03d}"] for index in range(3, 10)]
-    assert result.fulfilled_this_run == 7
-    assert [order["status"] for order in folio_orders] == ["FULFILLED"] * 7
-    assert {order["settled_at"] for order in folio_orders} == {"2026-09-08"}
-    assert orders["ORD-001"]["status"] == "PENDING"
-    assert orders["ORD-002"]["status"] == "PENDING"
-    units = _position_units(book["positions_path"])
-    assert units[PositionId(*FOLIO_B, "slice-1")] == Decimal("0.000")
-    assert units[PositionId(*FOLIO_A, "slice-1")] == Decimal("4569.681")
-    for order in folio_orders:
-        assert units[_target_id(order)] == Decimal(order["units_to_redeem"])
-
-
-def test_partial_subset_sum_match(transition_book):
-    book = transition_book(
-        _redemptions(("2026-09-09", FOLIO_B, "-97.120", "Partial subset redemption"))
-    )
-
-    result = _reconcile(book)
-
-    orders = _orders_by_id(book["manifest_path"])
-    assert result.fulfilled_this_run == 3
-    for order_id in ("ORD-003", "ORD-004", "ORD-005"):
-        assert orders[order_id]["status"] == "FULFILLED"
-        assert orders[order_id]["settled_at"] == "2026-09-09"
-    for order_id in ("ORD-006", "ORD-007", "ORD-008", "ORD-009"):
-        assert orders[order_id]["status"] == "PENDING"
-        assert orders[order_id]["settled_at"] is None
-    units = _position_units(book["positions_path"])
-    assert units[PositionId(*FOLIO_B, "slice-1")] == Decimal("205.880")
-    fulfilled_units = sum(
-        (Decimal(orders[order_id]["units_to_redeem"]) for order_id in ("ORD-003", "ORD-004", "ORD-005")),
-        Decimal("0"),
-    )
-    assert fulfilled_units == Decimal("97.120")
-    for order_id in ("ORD-003", "ORD-004", "ORD-005"):
-        assert units[_target_id(orders[order_id])] == Decimal(orders[order_id]["units_to_redeem"])
-    for order_id in ("ORD-006", "ORD-007", "ORD-008", "ORD-009"):
-        assert _target_id(orders[order_id]) not in units
-
-
-def test_staggered_multi_day_execution(transition_book):
-    book = transition_book(
-        _redemptions(("2026-09-09", FOLIO_B, "-97.120", "First execution day"))
-    )
-
-    first = _reconcile(book)
-    after_first = _orders_by_id(book["manifest_path"])
-    units_after_first = _position_units(book["positions_path"])
-
-    assert first.fulfilled_this_run == 3
-    assert after_first["ORD-003"]["status"] == "FULFILLED"
-    assert after_first["ORD-006"]["status"] == "PENDING"
-    assert units_after_first[PositionId(*FOLIO_B, "slice-1")] == Decimal("205.880")
-
-    book["transactions_path"].write_text(
-        _redemptions(
-            ("2026-09-09", FOLIO_B, "-97.120", "First execution day"),
-            ("2026-09-11", FOLIO_B, "-205.880", "Second execution day"),
-        ),
-        encoding="utf-8",
-    )
-    second = _reconcile(book)
-
-    orders = _orders_by_id(book["manifest_path"])
-    units = _position_units(book["positions_path"])
-    assert second.fulfilled_this_run == 4
-    assert second.pending == 2
-    assert second.fulfilled == 7
-    for order_id in ("ORD-003", "ORD-004", "ORD-005"):
-        assert orders[order_id]["settled_at"] == "2026-09-09"
-    for order_id in ("ORD-006", "ORD-007", "ORD-008", "ORD-009"):
-        assert orders[order_id]["status"] == "FULFILLED"
-        assert orders[order_id]["settled_at"] == "2026-09-11"
-    assert units[PositionId(*FOLIO_A, "slice-1")] == Decimal("4569.681")
-    assert units[PositionId(*FOLIO_B, "slice-1")] == Decimal("0.000")
-    moved = Decimal("0")
-    for index in range(3, 10):
-        order = orders[f"ORD-{index:03d}"]
-        credited = units[_target_id(order)]
-        assert credited == Decimal(order["units_to_redeem"])
-        moved += credited
-    assert moved == Decimal("303.000")
-    assert units_after_first[_target_id(orders["ORD-003"])] == Decimal("36.520")
+def test_explicit_mapping_resolves_shared_source_and_staggered_execution(tmp_path):
+    paths = make(tmp_path, [10,20,40], [("07",10,"first"),("08",20,"second")])
+    assert reconcile(**paths).fulfilled == 0
+    rows = "ORD-001,F1,10,,2026-09-07,REDEEM\nORD-002,F1,20,,2026-09-08,REDEEM\n"
+    assert reconcile(**paths, settlement_mapping_path=mapping(tmp_path, rows)).fulfilled == 2
+    old = saved(paths)
+    ledger = paths["transactions_path"]
+    ledger.write_text(ledger.read_text()+"2026-09-09,Redemption,Amma,F1,SRC,-40,,,third\n")
+    paths["positions_path"].write_text(POSITION_HEADER+"Amma,F1,SRC,slice-1,30,500,15000,A\n")
+    assert reconcile(**paths, settlement_mapping_path=mapping(tmp_path, rows)).fulfilled_this_run == 1
+    result = saved(paths)
+    assert result[:2] == old[:2]
+    assert result[2]["redemption_evidence"][0]["transaction"]["date"] == "2026-09-09"
+    assert reconcile(**paths).fulfilled_this_run == 0

@@ -37,7 +37,9 @@ def _ledger_counts(positions: list[Position]) -> tuple[int, int]:
 
 def run(as_of: date) -> None:
     """Fetch NAV coverage, reprice the book, then reconcile settlements."""
-    read_transactions(DEFAULT_TRANSACTIONS_PATH)
+    transactions = read_transactions(DEFAULT_TRANSACTIONS_PATH)
+    if any(t.units and t.transaction_date > as_of for t in transactions):
+        raise ValueError("Transaction evidence extends beyond the observation date.")
     current = read_positions(DEFAULT_POSITIONS_PATH)
     isins = list(
         dict.fromkeys(position.id.isin for position in current if position.units != 0)
@@ -49,7 +51,7 @@ def run(as_of: date) -> None:
         transactions_path=DEFAULT_TRANSACTIONS_PATH,
         positions_path=DEFAULT_POSITIONS_PATH,
         settlement_mapping_path=SETTLEMENT_MAPPING_PATH,
-        allow_legacy_settlement=False,
+        observation_as_of=as_of,
     )
     positions = read_positions(DEFAULT_POSITIONS_PATH)
     holdings, active_slices = _ledger_counts(positions)
@@ -66,8 +68,17 @@ def run(as_of: date) -> None:
     print(f"  Market value: {book}")
     print("Transition orders")
     print(f"  Pending: {result.pending}")
-    print(f"  Fulfilled: {result.fulfilled}")
-    print(f"  Settled: {result.settled}")
+    print(f"  Partially redeemed: {result.partial}")
+    print(f"  Fully redeemed, awaiting explicit closure: {result.fulfilled}")
+    print(f"  Execution closed: {result.settled}")
+    for row in result.progress:
+        print(f"  {row['order_id']}: redeemed {row['redeemed_units']}/{row['planned_units']} units; "
+              f"remaining {row['remaining_units']}; purchased {row['purchased_units']} units; "
+              f"recorded redemption {row['recorded_redemption_amount']} "
+              f"({row['redemption_amount_basis']}), purchase {row['recorded_purchase_amount']}, "
+              f"difference {row['recorded_amount_difference']}")
+    for issue in result.unresolved:
+        print(f"  Unresolved: {issue}")
     print(f"Last reconciliation as of: {result.as_of if result.manifest_present else 'unavailable'}")
 
 
