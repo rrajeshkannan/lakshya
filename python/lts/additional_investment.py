@@ -28,6 +28,43 @@ class AdditionalInvestment:
     amount: Decimal
 
 
+def investment_destinations(
+    keys: Sequence[tuple[str, str]],
+    slices: Sequence[TransitionSlice],
+    folio_directory: Mapping[tuple[str, str, str], str],
+    prior_investments: Sequence[AdditionalInvestment] = (),
+) -> dict[tuple[str, str, str], tuple[str, str]]:
+    """Resolve the same Purpose-dedicated destinations for both funding plans."""
+    from .allocation_cascade import new_folio_name
+
+    projected: dict[tuple[str, str, str], dict[str, str]] = {}
+    for row in slices:
+        key = (row.target_investor, row.target_folio, row.target_isin)
+        projected.setdefault(key, {})[row.purpose] = row.target_slice
+    prior = {}
+    for row in prior_investments:
+        projected.setdefault((row.investor, row.folio, row.isin), {})[row.purpose] = row.slice
+        prior[(row.investor, row.purpose, row.isin)] = (row.folio, row.slice)
+
+    result = {}
+    for investor in INVESTORS:
+        for purpose, isin in keys:
+            key = (investor, purpose, isin)
+            existing = folio_directory.get(key)
+            if key in prior:
+                folio = prior[key][0]
+            elif existing is not None and set(projected.get((investor, existing, isin), {})) <= {purpose}:
+                folio = existing
+            else:
+                folio = new_folio_name(investor, purpose, isin)
+            purposes = projected.setdefault((investor, folio, isin), {})
+            if set(purposes) - {purpose}:
+                raise ValueError("Prospective investment folio is not Purpose-dedicated.")
+            slice_name = purposes.setdefault(purpose, "slice-1")
+            result[key] = (folio, slice_name)
+    return result
+
+
 def build_additional_investments(
     funding: Mapping[tuple[str, str], Decimal],
     total: Decimal,
@@ -40,19 +77,13 @@ def build_additional_investments(
     rounding preserves the committed total and the investor split to within
     one paisa. No target units or future NAV are asserted.
     """
-    from .allocation_cascade import new_folio_name
-
     total = working_money(total)
     if not total:
         return ()
     keys = sorted(key for key, value in funding.items() if value > ZERO)
     if not keys or abs(sum(funding.values(), ZERO) - total) > Decimal("0.00000001"):
         raise ValueError("Additional investment funding does not match the commitment.")
-    projected: dict[tuple[str, str, str], dict[str, str]] = {}
-    for row in slices:
-        key = (row.target_investor, row.target_folio, row.target_isin)
-        projected.setdefault(key, {})[row.purpose] = row.target_slice
-
+    destinations = investment_destinations(keys, slices, folio_directory)
     rows: list[AdditionalInvestment] = []
     first_budget = cents(total / 2)
     for investor, budget in zip(INVESTORS, (first_budget, total - first_budget), strict=True):
@@ -66,18 +97,7 @@ def build_additional_investments(
             paid = rounded
             if amount < ZERO:
                 raise ValueError("Additional investment rounding produced a negative amount.")
-            existing = folio_directory.get((investor, purpose, isin))
-            # Current dedication is not sufficient if the proposed annual
-            # re-slicing makes that physical holding serve another Purpose.
-            if existing is not None and set(projected.get((investor, existing, isin), {})) <= {purpose}:
-                folio = existing
-            else:
-                folio = new_folio_name(investor, purpose, isin)
-            target = (investor, folio, isin)
-            purposes = projected.setdefault(target, {})
-            if set(purposes) - {purpose}:
-                raise ValueError("Prospective investment folio is not Purpose-dedicated.")
-            slice_name = purposes.setdefault(purpose, "slice-1")
+            folio, slice_name = destinations[(investor, purpose, isin)]
             rows.append(AdditionalInvestment(investor, folio, isin, slice_name, purpose, value, amount))
         if paid != budget:
             raise ValueError("Additional investment Investor budget is not conserved.")

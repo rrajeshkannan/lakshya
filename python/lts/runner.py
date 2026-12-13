@@ -20,10 +20,12 @@ from lps.transaction_persistence import read_transactions
 from .allocation_cascade import (
     AllocationCascade,
     build_allocation_cascade,
+    build_folio_directory,
     export_cascade_review_csv,
     export_transition_slices_csv,
 )
-from .additional_investment import export_additional_investments_csv
+from .additional_investment import AdditionalInvestment, export_additional_investments_csv
+from .monthly_investment import build_monthly_investments, export_monthly_investments_csv, load_monthly_commitments
 from .current_input import CurrentInput, classify_current_positions
 from .formation_intent import build_formation_intent, _purpose_capital_from_positions
 from .fund_metadata import FundClassification, classify_scope_row
@@ -46,6 +48,7 @@ ACTIVE_ARTIFACTS = (
     "execution_playbook.csv",
     "tax_preflight_report.txt",
     "additional_investment_plan.csv",
+    "monthly_sip_plan.csv",
     "manifest.json",
 )
 
@@ -59,6 +62,7 @@ class LtsRunResult:
     as_of: date | None
     lot_locks_applied: bool
     reviewed_capital_sha256: str | None = None
+    monthly_investments: tuple[AdditionalInvestment, ...] = ()
 
 
 def _scope_classifications(
@@ -162,6 +166,13 @@ def run_lts_transition(
         existing_positions=persisted_positions,
         additional_capital=additional_capital,
     )
+    # A legacy replay has no reviewed monthly commitment authority.
+    monthly_investments = (
+        build_monthly_investments(
+            formation, load_monthly_commitments(purposes_path), cascade.slices,
+            build_folio_directory(persisted_positions), cascade.additional_investments,
+        ) if reviewed_hash is not None else ()
+    )
     return LtsRunResult(
         positions=tuple(current_positions),
         current_input=current_input,
@@ -170,6 +181,7 @@ def run_lts_transition(
         as_of=valuation_date,
         lot_locks_applied=lot_locks_applied,
         reviewed_capital_sha256=reviewed_hash,
+        monthly_investments=monthly_investments,
     )
 
 
@@ -206,7 +218,7 @@ def _write_manifest(
     locked = [item for item in result.cascade.slices if item.locked]
     payload = {
         "contract": "LTS_TRANSITION",
-        "contract_version": 8,
+        "contract_version": 9,
         "as_of": as_of,
         "position_count": len(result.positions),
         "slice_count": len(result.cascade.slices),
@@ -218,6 +230,8 @@ def _write_manifest(
         "portfolio_market_value": format(_portfolio_value(result), "f"),
         "additional_capital": format(sum((row.amount for row in result.cascade.additional_investments), Decimal("0")), "f"),
         "additional_investment_count": len(result.cascade.additional_investments),
+        "monthly_sip_total": format(sum((row.amount for row in result.monthly_investments), Decimal("0")), "f"),
+        "monthly_sip_line_count": len(result.monthly_investments),
         "target_capital": format(sum({row.purpose: row.target_capital for row in result.formation.rows}.values(), Decimal("0")), "f"),
         "artifacts": artifacts,
     }
@@ -276,6 +290,13 @@ def persist_lts_artifacts(
         written["additional_investment_plan"] = investment_path
     else:
         investment_path.unlink(missing_ok=True)
+    monthly_path = lts_root / "monthly_sip_plan.csv"
+    if result.monthly_investments:
+        _write_text(monthly_path, export_monthly_investments_csv(result.monthly_investments))
+        artifacts["monthly_sip_plan"] = monthly_path.name
+        written["monthly_sip_plan"] = monthly_path
+    else:
+        monthly_path.unlink(missing_ok=True)
     artifacts["manifest"] = manifest_path.name
     _write_manifest(result, manifest_path, as_of=as_of, artifacts=artifacts)
     written["manifest"] = manifest_path
@@ -403,6 +424,7 @@ def main() -> None:
         "execution_playbook",
         "tax_preflight_report",
         "additional_investment_plan",
+        "monthly_sip_plan",
         "manifest",
     ):
         path = written.get(name)

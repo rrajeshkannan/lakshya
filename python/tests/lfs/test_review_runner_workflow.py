@@ -210,6 +210,12 @@ def test_additional_funding_review_and_commit_without_creating_positions(tmp_pat
     assert D(manifest["portfolio_market_value"]) == D(300)
     assert D(manifest["additional_capital"]) == D(50)
     assert D(manifest["target_capital"]) == D(350)
+    assert D(manifest["monthly_sip_total"]) == D(30)
+    with artifacts["monthly_sip_plan"].open(newline="") as handle:
+        monthly = list(csv.DictReader(handle))
+    assert sum((D(row["monthly_sip_amount"]) for row in monthly), D(0)) == D(30)
+    assert {row["investor"]: sum((D(item["monthly_sip_amount"]) for item in monthly if item["investor"] == row["investor"]), D(0)) for row in monthly} == {"Amma": D(15), "Appanna": D(15)}
+    assert {(row["investor"], row["purpose"], row["isin"]): (row["folio"], row["slice"]) for row in monthly} == {(row["investor"], row["purpose"], row["isin"]): (row["folio"], row["slice"]) for row in investments}
     pending = write_transition_manifest(lts_manifest_path=artifacts["manifest"],
         playbook_path=artifacts["execution_playbook"], destination=data/"lps"/"transition_manifest.json")
     assert json.loads(pending.read_text())["orders"] == []

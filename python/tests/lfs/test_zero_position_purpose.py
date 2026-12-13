@@ -69,6 +69,8 @@ def test_empty_observed_book_is_not_a_missing_file(tmp_path, extra):
     commit_staging(AS_OF, data_dir=data)
     result = run_lts_transition(**args)
     assert not result.cascade.slices
+    assert sum((row.amount for row in result.monthly_investments), D(0)) == D(20)
+    assert all(row.purpose == "B" and row.folio.startswith("NEW_FOLIO_") and row.slice == "slice-1" for row in result.monthly_investments)
     assert sum((row.amount for row in result.cascade.additional_investments), D(0)) == D(extra)
     assert args["positions_path"].read_text() == HEADER
 
