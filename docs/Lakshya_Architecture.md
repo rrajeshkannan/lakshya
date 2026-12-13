@@ -831,3 +831,7 @@ A human-approved, source-bound LTS proposal may establish revised Purpose-bearin
 ### Routine observation after accepted attribution
 
 CAS evidence establishes physical holding totals, never virtual Purpose associations. Full-history import preserves unchanged accepted shared Slices using unit-bearing transaction evidence; an ambiguous change stops before factual file replacement. A new observed holding remains unassigned until human acceptance. Complete liquidation zeroes the accepted slices. The observation-boundary formation snapshot preserves the accepted multi-Slice state when its physical units reconcile. Effective-dated historical attribution and changed shared holdings are handled by subsequent lifecycle work, not guessed from current attribution.
+
+### On-demand Purpose capital at observation date T
+
+LPS owns historical unit reconstruction, accepted attribution and valuation. LFS asks LPS for exact observed capital by Purpose at T and checkpoints only that projection and source provenance. Existing wealth enters MISSION at Achievability, not the NAV-derived FUND, TEAM, COMPOSITION or GLOBAL calculations. FINAL consumes the same MISSION Purpose inputs. LTS receives full factual Position/transaction evidence directly from LPS and reviewed formation intent directly from LFS. The LPS observation is read-only; arbitrary historical attribution requires archived or effective-dated evidence.

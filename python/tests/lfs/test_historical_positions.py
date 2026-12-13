@@ -126,3 +126,74 @@ def test_historical_shared_slice_snapshot_does_not_guess_old_allocation(tmp_path
     with pytest.raises(ValueError, match="effective-dated"):
         build_positions_as_of([_tx("2026-09-05", "5"), _tx("2026-09-15", "5")], current,
                               formation_as_of=date(2026, 9, 10), nav_dir=tmp_path)
+
+
+
+def test_lps_capital_projection_preserves_shared_attribution_and_checkpoint(tmp_path, monkeypatch):
+    from lps.capital_observation import observe_purpose_capital
+    from lps.position_persistence import write_positions
+    from lps.transaction_persistence import write_transactions
+    import lfs.mission.resilient_pipeline as pipeline
+
+    nav_dir = tmp_path / "nav"
+    nav_dir.mkdir()
+    _nav(nav_dir)
+    positions_path = tmp_path / "positions.csv"
+    transactions_path = tmp_path / "transactions.csv"
+    current = [
+        Position(PositionId("Amma", "F1", "ISIN1", "slice-1"), Decimal(4), purpose="A"),
+        Position(PositionId("Amma", "F1", "ISIN1", "slice-2"), Decimal(6), purpose="B"),
+    ]
+    write_positions(positions_path, current)
+    write_transactions(transactions_path, [_tx("2026-09-05", "10")])
+    before = positions_path.read_bytes()
+    as_of = date(2026, 9, 10)
+    observation = observe_purpose_capital(as_of, positions_path=positions_path,
+                                          transactions_path=transactions_path, nav_dir=nav_dir)
+    assert observation.capital == {"A": Decimal(440), "B": Decimal(660)}
+    monkeypatch.setattr(pipeline, "OUTPUT_DIR", tmp_path / "output")
+    monkeypatch.setattr(pipeline, "CURRENT_POSITIONS_PATH", positions_path)
+    monkeypatch.setattr(pipeline, "TRANSACTIONS_PATH", transactions_path)
+    monkeypatch.setattr(pipeline, "NAV_DIR", nav_dir)
+    capital, path = pipeline._load_purpose_capital_as_of(as_of)
+    assert capital == observation.capital
+    assert path.read_text().splitlines()[0] == "purpose,capital"
+    assert pipeline._load_purpose_capital_as_of(as_of) == (capital, path)
+    assert not list((tmp_path / "output").rglob("positions_as_of_*.csv"))
+    assert positions_path.read_bytes() == before
+
+
+def test_lps_projection_rejects_later_known_attribution(tmp_path):
+    import json
+    import pytest
+    from lps.capital_observation import observe_purpose_capital
+    from lps.position_persistence import write_positions
+    from lps.transaction_persistence import write_transactions
+
+    positions_path = tmp_path / "positions.csv"
+    transactions_path = tmp_path / "transactions.csv"
+    write_positions(positions_path, [Position(PositionId("Amma", "F1", "ISIN1"), Decimal(10), purpose="B")])
+    write_transactions(transactions_path, [_tx("2026-09-05", "10")])
+    receipt = tmp_path / "attribution_acceptances" / "test" / "acceptance.json"
+    receipt.parent.mkdir(parents=True)
+    receipt.write_text(json.dumps({"as_of": "2026-09-15"}))
+    with pytest.raises(ValueError, match="predates an accepted attribution"):
+        observe_purpose_capital(date(2026, 9, 10), positions_path=positions_path,
+                                transactions_path=transactions_path, nav_dir=tmp_path)
+
+
+def test_empty_book_capital_checkpoint_has_header(tmp_path, monkeypatch):
+    import lfs.mission.resilient_pipeline as pipeline
+    from lps.position_persistence import write_positions
+    from lps.transaction_persistence import write_transactions
+    positions_path = tmp_path / "positions.csv"
+    transactions_path = tmp_path / "transactions.csv"
+    write_positions(positions_path, [])
+    write_transactions(transactions_path, [])
+    monkeypatch.setattr(pipeline, "OUTPUT_DIR", tmp_path / "output")
+    monkeypatch.setattr(pipeline, "CURRENT_POSITIONS_PATH", positions_path)
+    monkeypatch.setattr(pipeline, "TRANSACTIONS_PATH", transactions_path)
+    monkeypatch.setattr(pipeline, "NAV_DIR", tmp_path)
+    capital, path = pipeline._load_purpose_capital_as_of(date(2026, 9, 10))
+    assert capital == {}
+    assert path.read_text().strip() == "purpose,capital"
