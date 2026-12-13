@@ -246,7 +246,7 @@ Formation Intent
 
 The Purpose-level mapping is preserved even when several Purposes select the same Composition.
 
-A Composition contains its Team and fund weights. Committed TARGET capital is the reviewed allocation of the observed book, distinct from LPS factual CURRENT attribution; total capital is conserved before execution costs. The durable reviewed-capital publication binds that decision to the as-of, review revision and source evidence. Contract 3 does not assign Investor, Folio, Position IDs, tax treatment, or transaction actions.
+A Composition contains its Team and fund weights. Committed TARGET capital is the reviewed allocation of the observed book plus any explicitly committed additional lump sum, distinct from LPS factual CURRENT attribution; total capital is conserved before execution costs. New money remains prospective, not a Position. The durable reviewed-capital publication binds that decision to the as-of, review revision and source evidence. Contract 3 does not assign Investor, Folio, Position IDs, tax treatment, or transaction actions.
 
 ---
 

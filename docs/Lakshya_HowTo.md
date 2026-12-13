@@ -62,7 +62,7 @@ python -m lts.runner --as-of "$AS_OF"
 
 Replace the entire example filename (including <range>) with the actual filename; angle-bracket placeholders are not shell arguments. The five runner entry points remain the same; the review runner has multiple subcommands and may be called many times.
 
-**Current capability boundary:** The reviewer-workflow increment supplies snapshots and comparisons. FUN-001 carries committed existing capital to LTS through `data/lfs/reviewed_capital.json`. The installed code must include both increments for this combined workflow. Additional funding commitments are supported in staging. Fund-level SIP/lump-sum plans, retained attribution promotion and full multi-slice CAS reconciliation remain subsequent increments. Positive committed additional capital blocks LTS until the separate investment planner is available. Consult the engineering understanding document and merged release state before proceeding with those operations.
+**Current capability boundary:** The reviewer-workflow increment supplies snapshots and comparisons. FUN-001 carries committed existing capital to LTS through `data/lfs/reviewed_capital.json`. The installed code must include both increments for this combined workflow. Additional funding commitments are supported in staging. Additional lump-sum investment planning is available in LTS. Fund-level monthly SIP planning, retained attribution promotion and full multi-slice CAS reconciliation remain subsequent increments. Consult the engineering understanding document and merged release state before proceeding with those operations.
 
 ---
 
@@ -371,7 +371,7 @@ Inspect printed commitments, pool balances, ADD_CAPITAL/ADD_SIP or WITHDRAW_CAPI
 
 Commit requires empty pools. Exact TARGET capital equals observed CURRENT plus the additional lump sum with valuation residuals conserved. Monthly funding is saved in purpose.csv. The reviewed-capital publication records the additional amounts and initial monthly budget. No factual Positions or FINAL decisions change. Achievability assumes the proposed lump sum is available at the observation boundary; actual execution timing may differ.
 
-A positive committed lump sum blocks LTS until the separate investment planner is implemented. Do not bypass by editing the publication or using legacy mode. Monthly-only additions permit the existing-capital transition but do not yet produce SIP instructions. Both future investment plans will use 50:50 Amma/Appanna funding and Purpose-dedicated folios.
+A positive committed lump sum reaches the separate LTS additional-investment plan. The existing capital and new money jointly serve the same reviewed TARGET; actual holdings are retained first. Monthly-only additions permit the existing-capital transition but do not yet produce SIP instructions. The additional-investment plan follows 50:50 Amma/Appanna funding and Purpose-dedicated folios.
 
 ## 7B. Worked review loop, including reversal
 
@@ -573,6 +573,12 @@ Purpose data
 ```
 
 Do not manufacture cost basis, acquisition dates, tax lots, exit costs, account semantics, or transaction constraints.
+
+## 11A.1 Additional lump-sum investment instructions
+
+When the committed additional capital is positive, LTS also writes `data/lts/additional_investment_plan.csv`. No additional runner is needed. Inspect this alongside the existing slice matrix and redemption playbook. The cascade first places retained and locked real holdings against the expanded TARGET. Remaining formation gaps are funded by redemption proceeds and prospective new money, proportionally to the remaining gap values before rounding. New money is split 50:50 between Amma and Appanna, with at most a one-paisa difference if the committed total cannot be divided equally. The plan chooses a Purpose-dedicated folio only if its planned attribution remains dedicated; otherwise it uses the existing NEW_FOLIO placeholder convention. Columns include Investor, Folio, ISIN, Slice, Purpose, exact planning value, paise investment amount and rounding delta. Zero-paise rows are not orders. Minimum purchase amounts and actual execution-time costs/NAV are not inferred.
+
+Check that the existing slices conserve actual observed units and wealth; additional investment amounts sum to the declared new lump sum; combined exact planning values meet the reviewed Purpose budgets (subject to the existing cascade adjustments); and the new money is split equally within paise precision. The review CSV reflects combined funding before execution rounding. The manifest separately states CURRENT value, extra capital and TARGET total. A zero commitment has no additional plan artifact. No actual future units are asserted. The separate plan is not an LPS redemption order and must not be entered in the existing redemption settlement map. Keep it for subsequent actual-purchase reconciliation, which is a later increment. Do not manually manufacture Positions or NEW folios.
 
 ## 11B. What the LTS run does
 

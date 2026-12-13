@@ -143,6 +143,7 @@ def build_formation_intent(
     purpose_summaries_path: Path,
     current_positions: Sequence[Position] | None = None,
     reviewed_capital: Mapping[str, Decimal] | None = None,
+    additional_capital: Decimal = Decimal("0"),
 ) -> TargetFormation:
     """Build Formation Intent without re-solving FINAL.
 
@@ -160,8 +161,8 @@ def build_formation_intent(
     if reviewed_capital is not None:
         if set(reviewed_capital) != set(purposes) or set(capital) != set(purposes):
             raise ValueError("Reviewed, CURRENT and intent Purpose coverage differs.")
-        if sum(reviewed_capital.values(), Decimal("0")) != sum(capital.values(), Decimal("0")):
-            raise ValueError("Reviewed TARGET does not conserve CURRENT capital.")
+        if sum(reviewed_capital.values(), Decimal("0")) != sum(capital.values(), Decimal("0")) + additional_capital:
+            raise ValueError("Reviewed TARGET does not conserve CURRENT capital plus additional funding.")
         capital = dict(reviewed_capital)
     winners = _selected_compositions(purpose_summaries_path)
 
