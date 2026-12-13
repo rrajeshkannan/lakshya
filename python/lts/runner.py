@@ -405,6 +405,20 @@ def write_transition_manifest(
         "contract_version": contract_version,
         "orders": orders,
     }
+    if destination.is_file():
+        existing = json.loads(destination.read_text(encoding="utf-8"))
+        previous = existing.get("orders")
+        if not isinstance(previous, list):
+            raise ValueError("Invalid existing transition manifest; resolve before replacement.")
+        if previous:
+            # A rerun of exactly the same proposal is a no-op, not a reset.
+            keys = tuple(k for k in orders[0] if k not in ("status", "settled_at")) if orders else ()
+            if (keys and existing.get("as_of") == as_of
+                    and existing.get("contract_version") == contract_version
+                    and [{k: o.get(k) for k in keys} for o in previous]
+                    == [{k: o.get(k) for k in keys} for o in orders]):
+                return destination
+            raise ValueError("Existing transition orders must be reviewed and archived before replacing the manifest.")
     _write_text(destination, json.dumps(document, indent=2) + "\n")
     return destination
 

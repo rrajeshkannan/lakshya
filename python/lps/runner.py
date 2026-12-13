@@ -49,7 +49,7 @@ def run(as_of: date) -> None:
         transactions_path=DEFAULT_TRANSACTIONS_PATH,
         positions_path=DEFAULT_POSITIONS_PATH,
         settlement_mapping_path=SETTLEMENT_MAPPING_PATH,
-        allow_legacy_settlement=False,
+        observation_as_of=as_of,
     )
     positions = read_positions(DEFAULT_POSITIONS_PATH)
     holdings, active_slices = _ledger_counts(positions)
@@ -66,8 +66,10 @@ def run(as_of: date) -> None:
     print(f"  Market value: {book}")
     print("Transition orders")
     print(f"  Pending: {result.pending}")
-    print(f"  Fulfilled: {result.fulfilled}")
-    print(f"  Settled: {result.settled}")
+    print(f"  Redemption observed, awaiting purchase: {result.fulfilled}")
+    print(f"  Both physical legs observed: {result.settled}")
+    for issue in result.unresolved:
+        print(f"  Unresolved: {issue}")
     print(f"Last reconciliation as of: {result.as_of if result.manifest_present else 'unavailable'}")
 
 
