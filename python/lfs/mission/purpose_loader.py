@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 from datetime import date, datetime
+from decimal import Decimal
+from typing import Mapping
 from pathlib import Path
 
 from lfs.layout import purpose_intent_path
@@ -47,6 +49,7 @@ def load_purposes(
     *,
     purposes_path: Path = PURPOSES_PATH,
     positions_path: Path = POSITIONS_PATH,
+    observed_capital: Mapping[str, Decimal] | None = None,
 ) -> list[Purpose]:
     """Build flat MISSION Purpose objects from human intent + LPS capital."""
     with purposes_path.open(newline="", encoding="utf-8") as handle:
@@ -60,7 +63,7 @@ def load_purposes(
         )
 
     capital_by_purpose = complete_purpose_capital(
-        exact_purpose_capital_from_positions(positions_path),
+        exact_purpose_capital_from_positions(positions_path) if observed_capital is None else observed_capital,
         (row['name'].strip() for row in rows),
     )
     purposes: list[Purpose] = []

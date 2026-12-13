@@ -27,13 +27,9 @@ def _configure(tmp_path: Path, monkeypatch):
     purposes = tmp_path / "purposes.csv"
     purposes.write_text("name,due,desired,monthly_plan\nEdu_B,2031-01-01,5500000,40000\n", encoding="utf-8")
     monkeypatch.setattr(pipeline, "PURPOSES_PATH", purposes)
-    snapshot = pipeline._positions_as_of_path(AS_OF)
-    snapshot.parent.mkdir(parents=True, exist_ok=True)
-    snapshot.write_text(
-        "investor,folio,isin,units,nav,market_value,purpose\n"
-        "Amma,F1,ISIN1,10,100,1000,Edu_B\n",
-        encoding="utf-8",
-    )
+    snapshot = pipeline._purpose_capital_as_of_path(AS_OF)
+    write_csv_checkpoint(snapshot, [{"purpose": "Edu_B", "capital": "1000"}],
+                         stage="lps_purpose_capital", as_of=AS_OF, inputs={"fixture": "1"})
     pipeline._RUN_MANIFEST = {"as_of": AS_OF, "stages": {}}
     return output
 

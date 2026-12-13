@@ -24,6 +24,7 @@ import time
 import uuid
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from .trajectory_execution_stage import (
@@ -39,12 +40,10 @@ from lfs.layout import (
     global_survivors_path,
     lfs_manifest_path,
     pipeline_log_path,
-    positions_as_of_path,
+    purpose_capital_as_of_path,
     purpose_intent_path,
 )
-from lps.position_persistence import read_positions
-from lps.transaction_persistence import read_transactions
-from .historical_positions import build_positions_as_of
+from lps.capital_observation import observe_purpose_capital
 from .pipeline_inputs import load_fund_histories
 from lfs.mission.team_analysis.composition import Composition, composition_identity
 from lfs.mission.team_analysis.composition_fingerprint import CompositionFingerprint
@@ -167,106 +166,46 @@ def _input_hash(path: Path) -> str:
     return sha256_file(path)
 
 
-def _positions_as_of_path(as_of: str) -> Path:
-    return positions_as_of_path(OUTPUT_DIR, as_of)
+def _purpose_capital_as_of_path(as_of: str) -> Path:
+    return purpose_capital_as_of_path(OUTPUT_DIR, as_of)
 
 
-def _positions_as_of_inputs(
-    *,
-    transactions,
-    as_of: date,
-) -> dict[str, str]:
-    """Return provenance for the historical Position snapshot.
-
-    NAV evidence is append-only, so a fixed historical boundary continues to
-    resolve to the same recorded observations when newer NAV observations are
-    added.  The transaction and accepted-current-attribution files therefore
-    form the durable source inputs for the snapshot checkpoint.
-    """
-    historical_isins = sorted(
-        {
-            transaction.isin
-            for transaction in transactions
-            if transaction.transaction_date <= as_of and transaction.units is not None
-        }
+def _load_purpose_capital_as_of(formation_as_of: date) -> tuple[dict[str, Decimal], Path]:
+    """Checkpoint only the LPS Purpose-capital projection, never Positions."""
+    as_of = formation_as_of.isoformat()
+    path = _purpose_capital_as_of_path(as_of)
+    observation = observe_purpose_capital(
+        formation_as_of, positions_path=CURRENT_POSITIONS_PATH,
+        transactions_path=TRANSACTIONS_PATH, nav_dir=NAV_DIR,
     )
-    nav_fingerprint = sha256(
-        "\n".join(
-            f"{isin}:{_input_hash(NAV_DIR / f'{isin}.json')}"
-            for isin in historical_isins
-            if (NAV_DIR / f"{isin}.json").is_file()
-        ).encode("utf-8")
-    ).hexdigest()
-    return {
-        "transactions_sha256": _input_hash(TRANSACTIONS_PATH),
-        "current_positions_sha256": _input_hash(CURRENT_POSITIONS_PATH),
-        "nav_inputs_sha256": nav_fingerprint,
-    }
-
-
-def _position_rows(positions) -> list[dict[str, str]]:
-    return [
-        {
-            "investor": position.id.investor,
-            "folio": position.id.folio,
-            "isin": position.id.isin,
-            "units": str(position.units),
-            "nav": "" if position.nav is None else str(position.nav),
-            "market_value": "" if position.market_value is None else str(position.market_value),
-            "purpose": "" if position.purpose is None else position.purpose,
-        }
-        for position in positions
-    ]
-
-
-def _load_positions_as_of(formation_as_of: date) -> tuple[list, Path]:
-    """Load or durably form the Position state applicable at ``formation_as_of``."""
-    snapshot_path = _positions_as_of_path(formation_as_of.isoformat())
-    transactions = read_transactions(TRANSACTIONS_PATH)
-    inputs = _positions_as_of_inputs(transactions=transactions, as_of=formation_as_of)
-
-    if is_valid_csv_checkpoint(
-        snapshot_path,
-        stage="lfs_positions_as_of",
-        as_of=formation_as_of.isoformat(),
-        inputs=inputs,
-    ):
-        positions = read_positions(snapshot_path)
-        _detail(
-            f"POSITIONS_AS_OF_REUSED as_of={formation_as_of} "
-            f"path={snapshot_path.relative_to(PROJECT_ROOT)} rows={len(positions)}"
+    inputs = {"capital_contract": "1", **observation.source_hashes}
+    if not is_valid_csv_checkpoint(path, stage="lps_purpose_capital", as_of=as_of, inputs=inputs):
+        write_csv_checkpoint(
+            path, [{"purpose": name, "capital": str(value)}
+                   for name, value in observation.capital.items()],
+            stage="lps_purpose_capital", as_of=as_of, inputs=inputs,
+            columns=["purpose", "capital"],
         )
-        return positions, snapshot_path
-
-    current_positions = read_positions(CURRENT_POSITIONS_PATH)
-    positions = build_positions_as_of(
-        transactions,
-        current_positions,
-        formation_as_of=formation_as_of,
-        nav_dir=NAV_DIR,
-    )
-    _write_rows(
-        snapshot_path,
-        _position_rows(positions),
-        stage="lfs_positions_as_of",
-        inputs=inputs,
-        as_of=formation_as_of.isoformat(),
-    )
-    _detail(
-        f"POSITIONS_AS_OF_FORMED as_of={formation_as_of} "
-        f"path={snapshot_path.relative_to(PROJECT_ROOT)} rows={len(positions)}"
-    )
-    return positions, snapshot_path
+    if not is_valid_csv_checkpoint(path, stage="lps_purpose_capital", as_of=as_of, inputs=inputs):
+        raise ValueError("Invalid Purpose-capital checkpoint.")
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames != ["purpose", "capital"]:
+            raise ValueError("Invalid Purpose-capital checkpoint schema.")
+        rows = list(reader)
+    capital = {row["purpose"]: Decimal(row["capital"]) for row in rows}
+    if len(capital) != len(rows) or capital != observation.capital:
+        raise ValueError("Purpose-capital checkpoint disagrees with LPS observation.")
+    return capital, path
 
 
 def _purpose_inputs_sha256(as_of: str) -> str:
-    """Hash the exact durable inputs from which MISSION Purpose objects arise."""
-    snapshot_path = _positions_as_of_path(as_of)
-    if not snapshot_path.is_file():
-        raise FileNotFoundError(f"Historical Position snapshot is missing: {snapshot_path}")
+    """Bind MISSION to intent and the exact capital checkpoint and provenance."""
+    snapshot_path = _purpose_capital_as_of_path(as_of)
     material = (
         f"purposes:{_input_hash(PURPOSES_PATH)}\n"
-        f"positions_as_of:{_input_hash(snapshot_path)}"
+        f"purpose_capital_as_of:{_input_hash(snapshot_path)}\n"
+        f"capital_provenance:{_input_hash(snapshot_path.with_suffix(snapshot_path.suffix + '.complete.json'))}"
     )
     return sha256(material.encode("utf-8")).hexdigest()
 
@@ -594,7 +533,7 @@ def run(
     resume_from: str | None = None,
     workers: int | None = None,
     purpose_names: list[str] | None = None,
-) -> None:
+) -> list[Purpose]:
     global _RUN_MANIFEST
     valuation_date = pd.Timestamp(as_of)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -622,14 +561,13 @@ def run(
         log=_log,
         detail=_detail,
     )
-    _, positions_as_of_path = _load_positions_as_of(valuation_date.date())
+    capital, capital_path = _load_purpose_capital_as_of(valuation_date.date())
     purposes = load_purposes(
-        valuation_date.date(),
-        positions_path=positions_as_of_path,
+        valuation_date.date(), purposes_path=PURPOSES_PATH, observed_capital=capital,
     )
-    _RUN_MANIFEST["positions_as_of"] = {
-        "path": str(positions_as_of_path.relative_to(PROJECT_ROOT)),
-        "sha256": _input_hash(positions_as_of_path),
+    _RUN_MANIFEST["purpose_capital_as_of"] = {
+        "path": str(capital_path.relative_to(PROJECT_ROOT)),
+        "sha256": _input_hash(capital_path),
     }
     _write_manifest()
     if purpose_names is not None:
@@ -651,7 +589,7 @@ def run(
             funds_by_isin=funds_by_isin,
             workers=workers,
         ):
-            return
+            return purposes
 
     _full_run_stage().run(
         funds=funds,
@@ -660,4 +598,4 @@ def run(
         funds_by_isin=funds_by_isin,
         workers=workers,
     )
-
+    return purposes

@@ -25,7 +25,8 @@ from lfs.layout import (
     mission_survivors_path,
 )
 from lfs.mission.purpose_loader import load_purposes
-from lfs.mission.resilient_pipeline import run as run_mission
+from lfs.mission.resilient_pipeline import run as run_mission, _load_purpose_capital_as_of
+from lfs.mission.models import Purpose
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_DIR = PROJECT_ROOT / "output"
@@ -78,9 +79,14 @@ def run_final_stage(
     bootstrap_resamples: int = DEFAULT_BOOTSTRAP_RESAMPLES,
     bootstrap_seed: int = DEFAULT_BOOTSTRAP_SEED,
     reuse_valid: bool = True,
+    configured_purposes: list[Purpose] | None = None,
 ) -> None:
     """Consume persisted MISSION survivors and execute/reuse FINAL outputs."""
-    purposes = load_purposes(pd.Timestamp(as_of).date())
+    if configured_purposes is None:
+        capital, _ = _load_purpose_capital_as_of(pd.Timestamp(as_of).date())
+        purposes = load_purposes(pd.Timestamp(as_of).date(), observed_capital=capital)
+    else:
+        purposes = configured_purposes
     if purpose_names is not None:
         requested = set(purpose_names)
         unknown = requested - {purpose.name for purpose in purposes}
@@ -155,27 +161,20 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    configured = load_purposes(pd.Timestamp(args.as_of).date())
-    if args.purposes is None:
-        selected_purposes = [purpose.name for purpose in configured]
-    else:
-        selected = set(args.purposes)
-        selected_purposes = [
-            purpose.name for purpose in configured if purpose.name in selected
-        ]
-
-    run_mission(
+    configured = run_mission(
         args.as_of,
         resume_from=args.resume_from,
         workers=args.workers,
         purpose_names=args.purposes,
     )
+    selected_purposes = [purpose.name for purpose in configured]
     run_final_stage(
         args.as_of,
         args.purposes,
         bootstrap_resamples=args.bootstrap_resamples,
         bootstrap_seed=args.bootstrap_seed,
         reuse_valid=not args.no_final_reuse,
+        configured_purposes=configured,
     )
     archived = archive_final_summaries(
         args.as_of,

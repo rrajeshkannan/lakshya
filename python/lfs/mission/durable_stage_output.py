@@ -16,11 +16,12 @@ def write_csv_checkpoint(
     stage: str,
     as_of: str,
     inputs: dict[str, str] | None = None,
+    columns: list[str] | None = None,
 ) -> int:
     """Atomically write a CSV and then atomically publish its completion marker."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    frame = pd.DataFrame(rows)
+    frame = pd.DataFrame(rows, columns=columns)
     frame.to_csv(temporary, index=False)
     temporary.replace(path)
     write_completion_marker(
