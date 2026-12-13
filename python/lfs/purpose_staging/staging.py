@@ -26,7 +26,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from lfs.layout import achievability_path, purpose_intent_path
+from lfs.layout import achievability_path, purpose_intent_path, lfs_manifest_path
+from lfs.final.publication import validate_final_review
 from lfs.reviewed_capital import (
     SCHEMA_VERSION as REVIEWED_CAPITAL_VERSION, cents, final_summary_names,
     reviewed_capital_path, target_capital, working_money,
@@ -173,6 +174,14 @@ def initialize_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
     date.fromisoformat(as_of)
     source = purpose_intent_path(data_dir)
     positions_path = data_dir / "lps" / "positions.csv"
+    # Production must consume a completed, whole-family FINAL publication.
+    # Low-level synthetic/legacy fixture callers without provenance retain
+    # compatibility; a present new-contract manifest is never ignored.
+    manifest_path = lfs_manifest_path(data_dir)
+    manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
+    publication_hash = None
+    if data_dir == DATA_DIR or "purpose_inputs" in manifest or "final_publication" in manifest:
+        publication_hash = validate_final_review(data_dir=data_dir, as_of=as_of)
     rows = load_intent_rows(source, positions_path)
     directory = _directory(data_dir, as_of)
     directory.mkdir(parents=True, exist_ok=True)
@@ -185,6 +194,7 @@ def initialize_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
         "source_purposes_sha256": sha256_file(source),
         "positions_sha256": sha256_file(positions_path),
         "final_summary_sha256": sha256_file(data_dir / "lfs" / "purpose_summaries.csv") if (data_dir / "lfs" / "purpose_summaries.csv").is_file() else None,
+        "final_publication_sha256": publication_hash,
         "turn": 0,
         "working_revision": 0,
         "working_capital": {name: format(working_money(row["value"]), "f") for name, row in rows.items()},
@@ -400,6 +410,9 @@ def _validate_review_sources(data_dir: Path, state: dict, as_of: str) -> None:
     ):
         if state.get(key) != sha256_file(path):
             raise ValueError(f"Staging source changed: {key}; reinitialize review.")
+    if state.get("final_publication_sha256") is not None or data_dir == DATA_DIR:
+        if validate_final_review(data_dir=data_dir, as_of=as_of) != state.get("final_publication_sha256"):
+            raise ValueError("FINAL publication changed; reinitialize review.")
     summary = data_dir / "lfs" / "purpose_summaries.csv"
     actual = sha256_file(summary) if summary.is_file() else None
     if actual != state.get("final_summary_sha256"):

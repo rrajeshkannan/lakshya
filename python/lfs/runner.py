@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from hashlib import sha256
 
 import pandas as pd
 
@@ -14,6 +15,7 @@ from lfs.final.compromise_programming import (
     DEFAULT_BOOTSTRAP_RESAMPLES,
     DEFAULT_BOOTSTRAP_SEED,
     FINAL_CONTRACT_VERSION,
+    FINGERPRINT_DIR,
     analyze_purpose,
     write_analysis,
 )
@@ -21,6 +23,9 @@ from core.hashing import sha256_file
 from lfs.layout import (
     final_checkpoint_path,
     final_summary_path,
+    final_evidence_prefix,
+    achievability_path,
+    purpose_intent_path,
     lfs_manifest_path,
     mission_survivors_path,
 )
@@ -28,6 +33,7 @@ from lfs.mission.resilient_pipeline import run as run_mission, _prepare_purpose_
 from lfs.mission.mission_stage import MissionCheckpointDeps, MissionStage
 from lfs.mission.durable_stage_output import is_valid_csv_checkpoint
 from lfs.mission.models import Purpose
+from lfs.final.publication import publish_final_review
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_DIR = PROJECT_ROOT / "output"
@@ -49,25 +55,39 @@ def _write_checkpoint(path: Path, payload: dict) -> None:
     temporary.replace(path)
 
 
-def _final_checkpoint_valid(
-    purpose_name: str,
-    mission_path: Path,
-    *,
-    bootstrap_resamples: int,
-    bootstrap_seed: int,
-) -> bool:
-    checkpoint = _checkpoint_path(purpose_name)
-    summary = final_summary_path(OUTPUT_DIR, purpose_name)
-    if not checkpoint.is_file() or not summary.is_file():
-        return False
+def _final_output_paths(purpose_name: str) -> dict[str, Path]:
+    prefix = final_evidence_prefix(OUTPUT_DIR, purpose_name)
+    return {name: prefix.with_name(prefix.name + suffix) for name, suffix in (
+        ("axes", "_axes.csv"), ("signatures", "_signatures.csv"), ("results", "_results.csv"),
+        ("frontier", "_joint_l2_linf_frontier.csv"), ("summary", "_summary.csv"),
+    )}
+
+
+def _fingerprint_digest(identities: list[str]) -> str:
+    material = [(identity, sha256_file(FINGERPRINT_DIR / f"{identity}.json"))
+                for identity in sorted(set(identities))]
+    return sha256(json.dumps(material, separators=(",", ":")).encode()).hexdigest()
+
+
+def _final_checkpoint_valid(purpose_name: str, mission_path: Path, *,
+                            as_of: str, purpose_horizon_years: int,
+                            fingerprint_sha256: str, bootstrap_resamples: int,
+                            bootstrap_seed: int) -> bool:
     try:
-        payload = json.loads(checkpoint.read_text(encoding="utf-8"))
+        payload = json.loads(_checkpoint_path(purpose_name).read_text(encoding="utf-8"))
         return (
-            payload.get("contract_version") == FINAL_CONTRACT_VERSION
+            isinstance(payload, dict)
+            and payload.get("contract_version") == FINAL_CONTRACT_VERSION
             and payload.get("purpose") == purpose_name
+            and payload.get("as_of") == as_of
+            and payload.get("purpose_horizon_years") == purpose_horizon_years
             and payload.get("mission_sha256") == sha256_file(mission_path)
+            and payload.get("fingerprint_sha256") == fingerprint_sha256
             and payload.get("bootstrap_resamples") == bootstrap_resamples
             and payload.get("bootstrap_seed") == bootstrap_seed
+            and payload.get("artifact_hashes") == {
+                name: sha256_file(path) for name, path in _final_output_paths(purpose_name).items()
+            }
         )
     except (OSError, ValueError, TypeError):
         return False
@@ -109,34 +129,44 @@ def run_final_stage(
             raise FileNotFoundError(
                 f"Required MISSION checkpoint is missing for {purpose.name}: {mission_path}"
             )
+        identities = pd.read_csv(mission_path)["composition"].astype(str).tolist()
+        if not identities:
+            raise ValueError(f"MISSION checkpoint is empty for {purpose.name}")
+        fingerprint_sha = _fingerprint_digest(identities)
+        mission_sha = sha256_file(mission_path)
         if reuse_valid and _final_checkpoint_valid(
             purpose.name,
             mission_path,
+            as_of=as_of,
+            purpose_horizon_years=purpose.trajectory_horizon_years,
+            fingerprint_sha256=fingerprint_sha,
             bootstrap_resamples=bootstrap_resamples,
             bootstrap_seed=bootstrap_seed,
         ):
             print(f"FINAL {purpose.name}: valid checkpoint reused")
             continue
 
-        identities = pd.read_csv(mission_path)["composition"].astype(str).tolist()
-        if not identities:
-            raise ValueError(f"MISSION checkpoint is empty for {purpose.name}")
-
         analysis = analyze_purpose(
             purpose.name,
             identities,
             purpose.trajectory_horizon_years,
+            fingerprint_root=FINGERPRINT_DIR,
             bootstrap_resamples=bootstrap_resamples,
             bootstrap_seed=bootstrap_seed,
         )
         paths = write_analysis(analysis, OUTPUT_DIR)
+        if _fingerprint_digest(identities) != fingerprint_sha or sha256_file(mission_path) != mission_sha:
+            raise ValueError("FINAL input evidence changed during analysis.")
         _write_checkpoint(
             _checkpoint_path(purpose.name),
             {
                 "contract_version": FINAL_CONTRACT_VERSION,
                 "purpose": purpose.name,
                 "purpose_horizon_years": purpose.trajectory_horizon_years,
-                "mission_sha256": sha256_file(mission_path),
+                "as_of": as_of,
+                "mission_sha256": mission_sha,
+                "fingerprint_sha256": fingerprint_sha,
+                "artifact_hashes": {name: sha256_file(path) for name, path in paths.items()},
                 "bootstrap_resamples": bootstrap_resamples,
                 "bootstrap_seed": bootstrap_seed,
                 "informative_spoke_count": len(analysis.axes),
@@ -192,6 +222,8 @@ def main() -> None:
         archive_root=LFS_DATA_DIR,
         final_contract_version=FINAL_CONTRACT_VERSION,
     )
+    publish_final_review(data_dir=LFS_DATA_DIR.parent, output_dir=OUTPUT_DIR,
+                         as_of=args.as_of, selected_purposes=selected_purposes)
     for path in archived:
         print(path.relative_to(PROJECT_ROOT))
     print(f"lfs_manifest: {lfs_manifest_path(LFS_DATA_DIR.parent).relative_to(PROJECT_ROOT)}")

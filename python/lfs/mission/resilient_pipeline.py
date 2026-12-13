@@ -549,7 +549,6 @@ def run(
         "pipeline": "resilient_pipeline",
         "stages": {},
     }
-    _write_manifest()
     _log(f"START as-of {valuation_date.date()} mode={resume_from or 'full'} workers={workers or 'auto'}")
     _detail(f"RUN_START run_id={run_id} as_of={valuation_date.date()} mode={resume_from or 'full'} workers={workers or 'auto'} log={LOG_PATH} manifest={MANIFEST_PATH}")
 
