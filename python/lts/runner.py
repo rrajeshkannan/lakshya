@@ -115,6 +115,16 @@ def run_lts_transition(
     publication = reviewed_capital_path(purpose_summaries_path.parent)
     reviewed = None
     reviewed_hash = None
+    if not publication.is_file() and allow_legacy_current_capital:
+        # A missing new-contract publication is not a legacy archive.
+        # Fixture callers without an as-of retain their explicit legacy path.
+        legacy_as_of = valuation_date.isoformat() if valuation_date is not None else None
+        if legacy_as_of is not None:
+            state_path = purpose_summaries_path.parent.parent.parent / "output" / "purpose_staging" / legacy_as_of / "staging_state.json"
+            if state_path.is_file():
+                state = json.loads(state_path.read_text(encoding="utf-8"))
+                if state.get("status") != "COMMITTED" or state.get("schema_version", 0) >= 3:
+                    raise ValueError("Missing reviewed capital for an existing review; legacy mode is not applicable.")
     if publication.is_file() or not allow_legacy_current_capital:
         if not publication.is_file():
             raise FileNotFoundError("Committed reviewed capital missing; complete Purpose Staging or explicitly request legacy CURRENT capital.")

@@ -187,6 +187,7 @@ def initialize_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
         "final_summary_sha256": sha256_file(data_dir / "lfs" / "purpose_summaries.csv") if (data_dir / "lfs" / "purpose_summaries.csv").is_file() else None,
         "turn": 0,
         "working_revision": 0,
+        "working_capital": {name: format(working_money(row["value"]), "f") for name, row in rows.items()},
         "pool_capital": 0.0,
         "pool_monthly_sip": 0.0,
         "status": "STAGING",
@@ -396,6 +397,12 @@ def _validate_review_sources(data_dir: Path, state: dict, as_of: str) -> None:
         raise ValueError("FINAL summary changed; reinitialize review.")
 
 
+def _validate_working_capital(state: dict, rows: dict[str, dict[str, str]]) -> None:
+    actual = {name: format(working_money(row["value"]), "f") for name, row in rows.items()}
+    if state.get("working_capital") != actual:
+        raise ValueError("Staged capital differs from the completed working revision.")
+
+
 def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR) -> Path:
     as_of_date = date.fromisoformat(as_of)
     directory = _directory(data_dir, as_of)
@@ -408,6 +415,7 @@ def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR) -> Path:
         raise ValueError(f"Turn input has an unexpected column layout: {turn_path}")
     staged_path = directory / "purposes_staged.csv"
     before = _load_staged_rows(staged_path)
+    _validate_working_capital(state, before)
     turn = int(state["turn"]) + 1
     deferred = _DeferredLogger()
     after = _apply_levers(before, rows, turn, deferred)
@@ -446,7 +454,7 @@ def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR) -> Path:
     _write_csv(staged_path, PURPOSE_FIELDS, list(after.values()))
     _write_csv(directory / "reconciliation_ledger.csv", LEDGER_FIELDS, ledger)
     _write_csv(directory / "achievability_latest.csv", RESULT_FIELDS, results)
-    state.update({"achievability_sha256": evidence_hashes, "turn": turn, "working_revision": turn, "pool_capital": pool_capital, "pool_monthly_sip": pool_sip, "last_turn_input_sha256": sha256_file(turn_path)})
+    state.update({"working_capital": {name: format(working_money(row["value"]), "f") for name, row in after.items()}, "achievability_sha256": evidence_hashes, "turn": turn, "working_revision": turn, "pool_capital": pool_capital, "pool_monthly_sip": pool_sip, "last_turn_input_sha256": sha256_file(turn_path)})
     _atomic_write(directory / "staging_state.json", json.dumps(state, indent=2, sort_keys=True) + "\n")
     _flush_deferred_log(directory / "staging.log", deferred, turn=turn, turn_path=turn_path, pool_capital=pool_capital, pool_sip=pool_sip)
     return directory
@@ -465,6 +473,7 @@ def commit_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
     staged = directory / "purposes_staged.csv"
     backup = directory / "purposes_before_commit.csv"
     staged_rows = _load_staged_rows(staged)
+    _validate_working_capital(state, staged_rows)
     positions_path = data_dir / "lps" / "positions.csv"
     summary_path = data_dir / "lfs" / "purpose_summaries.csv"
     if final_summary_names(summary_path, as_of) != set(staged_rows):
@@ -486,6 +495,7 @@ def commit_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
         "positions_sha256": state["positions_sha256"],
         "final_summary_sha256": sha256_file(summary_path),
         "staged_sha256": sha256_file(staged),
+        "achievability_sha256": state.get("achievability_sha256", {}),
         "reviewed_capital": {name: format(value, "f") for name, value in reviewed.items()},
         "target_capital": {name: format(value, "f") for name, value in target.items()},
     }

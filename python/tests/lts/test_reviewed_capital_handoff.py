@@ -140,3 +140,20 @@ def test_corrupt_target_rejected(tmp_path):
     path.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match="does not match"):
         run_lts_transition(**args)
+
+
+
+def test_manual_working_capital_edit_cannot_be_committed(tmp_path):
+    data, args = fixture(tmp_path)
+    directory = initialize_staging(AS_OF, data_dir=data)
+    path = directory / "purposes_staged.csv"
+    path.write_text(path.read_text().replace("100.00", "90.00").replace("200.00", "210.00"))
+    with pytest.raises(ValueError, match="completed working revision"):
+        commit_staging(AS_OF, data_dir=data)
+
+
+def test_legacy_mode_cannot_bypass_uncommitted_new_review(tmp_path):
+    data, args = fixture(tmp_path)
+    initialize_staging(AS_OF, data_dir=data)
+    with pytest.raises(ValueError, match="legacy mode is not applicable"):
+        run_lts_transition(**args, allow_legacy_current_capital=True)
