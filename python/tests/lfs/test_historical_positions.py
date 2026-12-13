@@ -99,3 +99,30 @@ def test_build_positions_as_of_preserves_zero_unit_position_without_nav(tmp_path
     assert positions[0].nav is None
     assert positions[0].market_value is None
     assert positions[0].purpose == "Edu_B"
+
+
+def test_observation_boundary_preserves_accepted_shared_slices(tmp_path):
+    nav_dir = tmp_path / "nav"
+    nav_dir.mkdir()
+    _nav(nav_dir)
+    current = [
+        Position(PositionId("Amma", "F1", "ISIN1", "slice-1"), Decimal(4), purpose="A"),
+        Position(PositionId("Amma", "F1", "ISIN1", "slice-2"), Decimal(6), purpose="B"),
+    ]
+    rows = build_positions_as_of([_tx("2026-09-05", "10")], current,
+                                formation_as_of=date(2026, 9, 10), nav_dir=nav_dir)
+    assert [(p.id.slice, p.purpose, p.units, p.market_value) for p in rows] == [
+        ("slice-1", "A", Decimal(4), Decimal(440)),
+        ("slice-2", "B", Decimal(6), Decimal(660)),
+    ]
+
+
+def test_historical_shared_slice_snapshot_does_not_guess_old_allocation(tmp_path):
+    import pytest
+    current = [
+        Position(PositionId("Amma", "F1", "ISIN1", "slice-1"), Decimal(4), purpose="A"),
+        Position(PositionId("Amma", "F1", "ISIN1", "slice-2"), Decimal(6), purpose="B"),
+    ]
+    with pytest.raises(ValueError, match="effective-dated"):
+        build_positions_as_of([_tx("2026-09-05", "5"), _tx("2026-09-15", "5")], current,
+                              formation_as_of=date(2026, 9, 10), nav_dir=tmp_path)
