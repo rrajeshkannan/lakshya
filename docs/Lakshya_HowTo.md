@@ -62,7 +62,7 @@ python -m lts.runner --as-of "$AS_OF"
 
 Replace the entire example filename (including <range>) with the actual filename; angle-bracket placeholders are not shell arguments. The five runner entry points remain the same; the review runner has multiple subcommands and may be called many times.
 
-**Current capability boundary:** The reviewer-workflow increment supplies snapshots and comparisons. FUN-001 carries committed existing capital to LTS through `data/lfs/reviewed_capital.json`. The installed code must include both increments for this combined workflow. Additional resource injections, fund-level SIP/lump-sum plans, retained attribution promotion, and full multi-slice CAS reconciliation are subsequent increments, not commands that exist today. Consult the engineering understanding document and merged release state before proceeding with those operations.
+**Current capability boundary:** The reviewer-workflow increment supplies snapshots and comparisons. FUN-001 carries committed existing capital to LTS through `data/lfs/reviewed_capital.json`. The installed code must include both increments for this combined workflow. Additional funding commitments are supported in staging. Fund-level SIP/lump-sum plans, retained attribution promotion and full multi-slice CAS reconciliation remain subsequent increments. Positive committed additional capital blocks LTS until the separate investment planner is available. Consult the engineering understanding document and merged release state before proceeding with those operations.
 
 ---
 
@@ -352,7 +352,28 @@ review → turn → inspect → review → turn → inspect → …
 
 There is no automatic Purpose-priority decision.
 
-## 7A. Worked review loop, including reversal
+## 7A. Additional funding during a review turn
+
+Both common pools accept prospective resources, not factual Positions. The flags specify the **revised total additional amount for this annual review**, not another increment every time. Omit a flag to retain its prior value; both start at zero.
+
+```bash
+python -m lfs.review_runner turn --as-of "$AS_OF" \
+  --input "output/purpose_staging/$AS_OF/simulation_input_latest.csv" \
+  --additional-capital 500000 --additional-monthly-sip 10000
+```
+
+This adds ₹5,00,000 of prospective lump-sum money and ₹10,000/month to the pools on the first use. Allocate with the existing percentage columns, in this turn or later. A subsequent capital flag of 600000 adds only ₹1,00,000. Explicit zero revokes the commitment if sufficient resources are available after releases; otherwise reduce allocated Purpose values first. Negative, non-finite and sub-paise amounts are invalid. Both pools reconcile in cents.
+
+Inspect printed commitments, pool balances, ADD_CAPITAL/ADD_SIP or WITHDRAW_CAPITAL/WITHDRAW_SIP ledger rows, and the normal Achievability comparison. Immutable turn snapshots preserve cumulative commitments in the state. The CSV format remains unchanged.
+
+- Staged capital + capital pool = initial displayed capital + additional lump sum.
+- Staged monthly SIP + SIP pool = initial monthly SIP + additional monthly SIP.
+
+Commit requires empty pools. Exact TARGET capital equals observed CURRENT plus the additional lump sum with valuation residuals conserved. Monthly funding is saved in purpose.csv. The reviewed-capital publication records the additional amounts and initial monthly budget. No factual Positions or FINAL decisions change. Achievability assumes the proposed lump sum is available at the observation boundary; actual execution timing may differ.
+
+A positive committed lump sum blocks LTS until the separate investment planner is implemented. Do not bypass by editing the publication or using legacy mode. Monthly-only additions permit the existing-capital transition but do not yet produce SIP instructions. Both future investment plans will use 50:50 Amma/Appanna funding and Purpose-dedicated folios.
+
+## 7B. Worked review loop, including reversal
 
 Use illustrative Purposes A and B (replace with actual names). Suppose INIT shows A=₹20,00,000 and B=₹10,00,000, with monthly SIP A=₹20,000 and B=₹10,000. The following are three separate inputs, not one combined file.
 
@@ -391,13 +412,13 @@ After each edit, run `python -m lfs.review_runner turn --as-of "$AS_OF" --input 
 
 When pools are partially unallocated, balances carry forward. Acquisition percentages share the pool at the start of that acquisition phase (after releases), rather than being applied to a shrinking balance. If you wish to restore an earlier allocation, read its `simulations/turn_NNN/purposes_staged.csv` and `staging_state.json`, compare with the latest, release excess from current recipients and acquire the required shares of each available pool. Inspect the resulting amounts and correct any residual through another turn. Do not overwrite the working files with the earlier snapshot. There is deliberately no automatic restore-by-turn command: for an annual exercise the human-approved compensating turn is sufficient, preserves the history and avoids additional implementation complexity. Turn 3 above achieves the same financial state as Turn 1, but both Turn 2 and Turn 3 remain in the history.
 
-## 7B. Read the consequences before choosing another turn
+## 7C. Read the consequences before choosing another turn
 
 Open `purpose_review_latest.csv` to inspect the latest capital, target, monthly funding, frozen selected formation, required annual return and status for each Purpose. Open `purpose_review_delta_latest.csv` to compare the preceding completed turn with the latest. `required_annual_return` is a fraction (0.10 means 10%); `required_return_change_pp` is already in percentage points (0.10 to 0.12 is +2 percentage points). A lower required return generally means lower funding pressure for the same goal; it does not guarantee success. Open-ended goals may have no applicable required return. A status change to beyond observed terrain is information for the reviewer, not an automatic change of FINAL or Purpose priority.
 
 Use the state file to verify both pools and working revision. Empty pools permit commit but do not force it; continue experimenting until satisfied. Each snapshot includes the staged state, cumulative ledger, evidence, state marker and human-facing comparison; turn 0 is a baseline. The runtime snapshots are not automatically part of the annual Git archive. Preserve them privately before deleting output.
 
-## 7C. Stop, resume and recover
+## 7D. Stop, resume and recover
 
 At any point before COMMIT, you can stop for the day. Keep the dated workspace and unchanged upstream evidence. To continue, run `python -m lfs.review_runner review --as-of "$AS_OF"`, inspect the latest completed revision, then edit the next-turn template. Never call INIT to resume. If the financial turn succeeded but presentation failed, review regenerates the missing presentation without replaying the financial decision. If a failure occurred during the financial state write itself, inspect state, inputs and ledger against the previous immutable snapshot; automatic recovery of a partial financial write is not guaranteed. Do not run TURN again blindly. A deliberately fresh session for the same date requires preserving the complete old workspace and moving it aside first; do not delete it.
 

@@ -189,7 +189,7 @@ These decisions extend the rationale without claiming the planned features are i
 
 - [x] 01 — Systemic knowledge and singleton FINAL (PR #8).
 - [x] 02 — Reviewer experience, immutable turns, comparisons and annual operator runbook (PR #10).
-- [ ] 03 — Reviewed existing-capital handoff (PR #9; pending combined validation and human merge).
+- [x] 03 — Reviewed existing-capital handoff (PR #9 merged).
 - [ ] 04 — Additional resource introduction and accounting.
 - [ ] 05 — New lump-sum investment line items with prospective folio identities.
 - [ ] 06 — Monthly SIP line items with Purpose-dedicated folios and 50:50 Investor funding.
@@ -201,3 +201,7 @@ These decisions extend the rationale without claiming the planned features are i
 - [ ] 12 — Resilience-led decomposition and simplification.
 
 Preserve the full turn history privately as described in the operator runbook. Each increment must update the applicable techno-functional contracts and the annual operating procedure. The runbook must not promise future functionality as current behaviour.
+
+### Increment 04 — prospective additional funding
+
+The existing pools accept revised cumulative commitments through optional turn flags. Omission retains the commitment; zero is valid. Reduction requires available released resources. Both budgets reconcile at paise precision, and cumulative commitments and ledger changes survive in immutable turn history. Reviewed-capital schema v2 adds the prospective amounts and baseline SIP; v1 remains readable as a no-extra-capital contract. Staging schema 4 requires old sessions to be privately archived before reinitialization. Achievability uses the revised capital and SIP; FINAL stays frozen. Positive additional capital blocks LTS until increment 05 implements the new-investment plan. No LPS facts or existing cascade mechanics are changed.

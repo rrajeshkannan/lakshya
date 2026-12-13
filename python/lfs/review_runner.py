@@ -72,6 +72,8 @@ def _publish_review(as_of: str, data_dir: Path) -> None:
     print(f"Working revision: {turn}")
     print(f"Capital pool: {state['pool_capital']}")
     print(f"Monthly SIP pool: {state['pool_monthly_sip']}")
+    print(f"Additional lump-sum commitment: {state['additional_capital']}")
+    print(f"Additional monthly SIP commitment: {state['additional_monthly_sip']}")
     print(f"Review: {latest}")
     print(f"Change since previous turn: {delta}")
     print(f"Next turn input: {template}")
@@ -86,6 +88,8 @@ def main(argv: list[str] | None = None, *, data_dir: Path = DATA_DIR) -> None:
     turn = sub.add_parser("turn")
     turn.add_argument("--as-of", required=True)
     turn.add_argument("--input", required=True, type=Path)
+    turn.add_argument("--additional-capital", help="Revised total additional lump sum; omit to retain, 0 to revoke from released pool.")
+    turn.add_argument("--additional-monthly-sip", help="Revised total additional monthly SIP; omit to retain, 0 to revoke from released pool.")
     review = sub.add_parser("review", help="Inspect or recover the completed review without applying another turn.")
     review.add_argument("--as-of", required=True)
     commit = sub.add_parser("commit")
@@ -106,7 +110,9 @@ def main(argv: list[str] | None = None, *, data_dir: Path = DATA_DIR) -> None:
         captured = _input_path(directory, int(state["turn"]) + 1)
         captured.parent.mkdir(parents=True, exist_ok=True)
         captured.write_bytes(args.input.read_bytes())
-        run_turn(args.as_of, captured, data_dir=data_dir)
+        run_turn(args.as_of, captured, data_dir=data_dir,
+                 additional_capital=args.additional_capital,
+                 additional_monthly_sip=args.additional_monthly_sip)
         _publish_review(args.as_of, data_dir)
     elif args.command == "review":
         _publish_review(args.as_of, data_dir)
