@@ -33,7 +33,7 @@ from lfs.mission.resilient_pipeline import run as run_mission, _prepare_purpose_
 from lfs.mission.mission_stage import MissionCheckpointDeps, MissionStage
 from lfs.mission.durable_stage_output import is_valid_csv_checkpoint
 from lfs.mission.models import Purpose
-from lfs.final.publication import publish_final_review
+from lfs.final.publication import declared_names, publish_final_review
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_DIR = PROJECT_ROOT / "output"
@@ -221,6 +221,7 @@ def main() -> None:
         output_dir=OUTPUT_DIR,
         archive_root=LFS_DATA_DIR,
         final_contract_version=FINAL_CONTRACT_VERSION,
+        replace_existing=set(selected_purposes) == declared_names(purpose_intent_path(LFS_DATA_DIR.parent), "name"),
     )
     publish_final_review(data_dir=LFS_DATA_DIR.parent, output_dir=OUTPUT_DIR,
                          as_of=args.as_of, selected_purposes=selected_purposes)

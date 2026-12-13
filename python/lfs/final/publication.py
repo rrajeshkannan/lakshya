@@ -17,7 +17,7 @@ from lfs.layout import achievability_path, final_checkpoint_path, lfs_manifest_p
 from lps.purpose_capital import observe_purpose_capital
 
 
-def _names(path: Path, column: str) -> set[str]:
+def declared_names(path: Path, column: str) -> set[str]:
     with path.open(newline="", encoding="utf-8") as handle:
         names = [row[column].strip() for row in csv.DictReader(handle)]
     if not names or not all(names) or len(names) != len(set(names)):
@@ -46,7 +46,7 @@ def _sources(data_dir, as_of, manifest):
 def _summary_matches(summary, as_of, purposes):
     with summary.open(newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
-    if {row["as_of"] for row in rows} != {as_of} or _names(summary, "purpose") != purposes:
+    if {row["as_of"] for row in rows} != {as_of} or declared_names(summary, "purpose") != purposes:
         raise ValueError("FINAL archive must cover exactly the current family and date.")
 
 
@@ -54,7 +54,7 @@ def publish_final_review(*, data_dir: Path, output_dir: Path, as_of: str, select
     manifest_path = lfs_manifest_path(data_dir)
     manifest = json.loads(manifest_path.read_text())
     expected = _sources(data_dir, as_of, manifest)
-    purposes = _names(purpose_intent_path(data_dir), "name")
+    purposes = declared_names(purpose_intent_path(data_dir), "name")
     manifest.pop("final_publication", None)
     if set(selected_purposes) == purposes:
         summary = data_dir/"lfs"/"purpose_summaries.csv"
@@ -83,7 +83,7 @@ def validate_final_review(*, data_dir: Path, as_of: str) -> str:
     if not isinstance(publication, dict) or publication.get("as_of") != as_of:
         raise ValueError("Whole-family FINAL publication missing or stale; run LFS before review.")
     expected = _sources(data_dir, as_of, manifest)
-    purposes = _names(purpose_intent_path(data_dir), "name")
+    purposes = declared_names(purpose_intent_path(data_dir), "name")
     summary = data_dir/"lfs"/"purpose_summaries.csv"
     _summary_matches(summary, as_of, purposes)
     output_dir = data_dir.parent/"output"

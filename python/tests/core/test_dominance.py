@@ -83,3 +83,11 @@ def test_no_dimensions_means_no_dominance():
 def test_invalid_direction_is_rejected():
     with pytest.raises(ValueError):
         Dimension("growth", "sideways")
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf")])
+def test_nonfinite_dimension_never_establishes_dominance(bad):
+    a = {"growth": 10, "drawdown": bad}
+    b = {"growth": 9, "drawdown": 6}
+    assert not dominates(a, b, [UP, DOWN])
+    assert not dominates(b, a, [UP, DOWN])
