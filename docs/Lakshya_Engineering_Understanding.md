@@ -190,7 +190,7 @@ These decisions extend the rationale without claiming the planned features are i
 - [x] 01 — Systemic knowledge and singleton FINAL (PR #8).
 - [x] 02 — Reviewer experience, immutable turns, comparisons and annual operator runbook (PR #10).
 - [x] 03 — Reviewed existing-capital handoff (PR #9 merged).
-- [ ] 04 — Additional resource introduction and accounting.
+- [x] 04 — Additional resource introduction and accounting (PR #11 merged).
 - [ ] 05 — New lump-sum investment line items with prospective folio identities.
 - [ ] 06 — Monthly SIP line items with Purpose-dedicated folios and 50:50 Investor funding.
 - [ ] 07 — Retained Slice attribution promotion.
@@ -204,4 +204,8 @@ Preserve the full turn history privately as described in the operator runbook. E
 
 ### Increment 04 — prospective additional funding
 
-The existing pools accept revised cumulative commitments through optional turn flags. Omission retains the commitment; zero is valid. Reduction requires available released resources. Both budgets reconcile at paise precision, and cumulative commitments and ledger changes survive in immutable turn history. Reviewed-capital schema v2 adds the prospective amounts and baseline SIP; v1 remains readable as a no-extra-capital contract. Staging schema 4 requires old sessions to be privately archived before reinitialization. Achievability uses the revised capital and SIP; FINAL stays frozen. Positive additional capital blocks LTS until increment 05 implements the new-investment plan. No LPS facts or existing cascade mechanics are changed.
+The existing pools accept revised cumulative commitments through optional turn flags. Omission retains the commitment; zero is valid. Reduction requires available released resources. Both budgets reconcile at paise precision, and cumulative commitments and ledger changes survive in immutable turn history. Reviewed-capital schema v2 adds the prospective amounts and baseline SIP; v1 remains readable as a no-extra-capital contract. Staging schema 4 requires old sessions to be privately archived before reinitialization. Achievability uses the revised capital and SIP; FINAL stays frozen. At increment 04, positive additional capital blocked LTS until the separate investment plan was implemented in increment 05. No LPS facts or existing cascade mechanics are changed.
+
+### Increment 05 — prospective lump-sum investment plan
+
+Use the existing cascade against the full reviewed TARGET. Place real chosen and locked holdings first; allocate the remaining gaps once, then apportion their funding proportionally between redemption proceeds and additional money. No synthetic holdings or units enter the cascade. The separate prospective amount-based plan is 50:50 per economic line between Amma and Appanna, reconciled in paise with a possible one-paisa difference in the family split. Reuse a dedicated current folio only when the target allocation remains compatible; otherwise use the established prospective folio marker. Exact planning value and execution rounding are separately visible. Existing slices conserve physical supply; exact combined allocations conserve CURRENT plus the new commitment. The new plan remains outside the LPS redemption manifest until actual-purchase reconciliation is implemented. Monthly SIP planning is the next independent increment.

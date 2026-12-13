@@ -192,10 +192,13 @@ def test_additional_funding_review_and_commit_without_creating_positions(tmp_pat
     assert publication["initial_monthly_sip"] == "20.00"
     assert publication["additional_monthly_sip"] == "10.00"
     assert positions.read_bytes() == original and final.read_bytes() == winners
-    with pytest.raises(ValueError, match="separate LTS investment plan"):
-        run_lts_transition(purposes_path=data/"lfs"/"purpose.csv", positions_path=positions,
-            purpose_summaries_path=final, transactions_path=data/"lps"/"absent-transactions.csv",
-            fund_scope_path=data/"lps"/"absent-scope.csv", as_of=date.fromisoformat(AS_OF))
+    result = run_lts_transition(purposes_path=data/"lfs"/"purpose.csv", positions_path=positions,
+        purpose_summaries_path=final, transactions_path=data/"lps"/"absent-transactions.csv",
+        fund_scope_path=data/"lps"/"absent-scope.csv", as_of=date.fromisoformat(AS_OF))
+    assert sum((row.market_value for row in result.cascade.slices), D(0)) == D(300)
+    assert sum((row.amount for row in result.cascade.additional_investments), D(0)) == D(50)
+    assert {row.purpose: row.target_capital for row in result.formation.rows} == {"A": D(125), "B": D(225)}
+    assert positions.read_bytes() == original
 
 
 def test_revoke_extra_funding_requires_release(tmp_path):

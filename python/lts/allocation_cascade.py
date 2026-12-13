@@ -42,6 +42,8 @@ from typing import Mapping, Sequence
 from lps.positions import Position, PositionId
 from lps.transactions import Transaction
 
+from .additional_investment import AdditionalInvestment, build_additional_investments
+from lfs.reviewed_capital import working_money
 from .fund_metadata import FundClassification
 from .lots import fifo_holding_lots
 from .models import TargetFormation, TransitionDisposition
@@ -125,6 +127,7 @@ class AllocationCascade:
 
     slices: tuple[TransitionSlice, ...]
     review: tuple[CascadeReviewRow, ...]
+    additional_investments: tuple[AdditionalInvestment, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -903,11 +906,14 @@ def _review_rows(
     purpose_capital: Mapping[str, Decimal],
     nominal_value: Mapping[tuple[str, str], Decimal],
     nominal_weight: Mapping[tuple[str, str], Decimal],
+    additional_funding: Mapping[tuple[str, str], Decimal] | None = None,
 ) -> tuple[CascadeReviewRow, ...]:
     adjusted: dict[tuple[str, str], Decimal] = defaultdict(lambda: ZERO)
     for item in slices:
         adjusted[(item.purpose, item.target_isin)] += item.market_value
 
+    for key, amount in (additional_funding or {}).items():
+        adjusted[key] += amount
     keys = set(nominal_value) | {key for key, amount in adjusted.items() if _positive(amount)}
     rows: list[CascadeReviewRow] = []
     for purpose, isin in sorted(keys):
@@ -989,6 +995,7 @@ def _validate(
     purpose_capital: Mapping[str, Decimal],
     chosen: set[str],
     folio_directory: Mapping[tuple[str, str, str], str],
+    additional_funding: Mapping[tuple[str, str], Decimal] | None = None,
 ) -> None:
     by_holding: dict[tuple[str, str, str], list[TransitionSlice]] = defaultdict(list)
     by_purpose: dict[str, Decimal] = defaultdict(lambda: ZERO)
@@ -1035,6 +1042,10 @@ def _validate(
         if percentage != ONE_HUNDRED:
             raise ValueError(f"Slice percentages do not sum to 100: {key}: {percentage}")
 
+    for (purpose, isin), amount in (additional_funding or {}).items():
+        if isin not in chosen or amount < ZERO:
+            raise ValueError("Additional funding must target a chosen fund with nonnegative value.")
+        by_purpose[purpose] += amount
     for purpose, capital in purpose_capital.items():
         actual = by_purpose.get(purpose, ZERO)
         if abs(actual - capital) > TOLERANCE:
@@ -1073,6 +1084,7 @@ def build_allocation_cascade(
     classifications: Mapping[str, FundClassification] | None = None,
     as_of: date | None = None,
     existing_positions: Sequence[Position] | None = None,
+    additional_capital: Decimal = ZERO,
 ) -> AllocationCascade:
     """Build the retain-and-cascade slice plan for one CURRENT book.
 
@@ -1095,10 +1107,11 @@ def build_allocation_cascade(
         purpose_capital[row.purpose] = row.target_capital
     supply_value = sum((holding.value for holding in holdings), ZERO)
     capital_value = sum(purpose_capital.values(), ZERO)
-    if abs(supply_value - capital_value) > TOLERANCE:
+    additional_capital = working_money(additional_capital)
+    if abs(supply_value + additional_capital - capital_value) > TOLERANCE:
         raise ValueError(
             "Holding value and purpose capital differ: "
-            f"holdings={supply_value}, purposes={capital_value}"
+            f"holdings={supply_value}, additional={additional_capital}, purposes={capital_value}"
         )
 
     chosen = {row.isin for row in formation.rows}
@@ -1112,6 +1125,26 @@ def build_allocation_cascade(
         formation,
         chosen,
     )
+    # Retain real holdings first against the full reviewed TARGET. The gap
+    # allocator is unchanged; split its remaining funding requirement between
+    # observed redemption supply and prospective new money.
+    additional_funding: dict[tuple[str, str], Decimal] = {}
+    if additional_capital:
+        keys = sorted(funded)
+        total = sum(funded.values(), ZERO)
+        if not keys or additional_capital > total + TOLERANCE:
+            raise ValueError("Additional capital exceeds the unfilled formation gaps.")
+        if abs(total - additional_capital) <= TOLERANCE:
+            # All existing supply is retained. No redemption drafts are needed.
+            amounts = _allocate_exact(additional_capital, [funded[key] for key in keys])
+            additional_funding = dict(zip(keys, amounts, strict=True))
+            funded = {}
+        else:
+            amounts = _allocate_exact(additional_capital, [funded[key] for key in keys])
+            additional_funding = dict(zip(keys, amounts, strict=True))
+            funded = {key: funded[key] - additional_funding[key] for key in keys}
+            if any(value < ZERO for value in funded.values()):
+                raise ValueError("Additional funding exceeds an individual gap.")
     drafts = _drafts_for_portions(portions, retained, funded, chosen)
     slices = _slices_from_drafts(drafts, holdings, folio_directory)
     review = _review_rows(
@@ -1120,9 +1153,11 @@ def build_allocation_cascade(
         purpose_capital,
         nominal_value,
         nominal_weight,
+        additional_funding,
     )
-    _validate(slices, holdings, purpose_capital, chosen, folio_directory)
-    return AllocationCascade(slices=slices, review=review)
+    _validate(slices, holdings, purpose_capital, chosen, folio_directory, additional_funding)
+    investments = build_additional_investments(additional_funding, additional_capital, slices, folio_directory)
+    return AllocationCascade(slices=slices, review=review, additional_investments=investments)
 
 
 def _format_decimal(value: Decimal | None) -> str:

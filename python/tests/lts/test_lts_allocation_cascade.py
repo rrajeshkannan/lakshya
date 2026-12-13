@@ -473,3 +473,43 @@ def test_one_existing_folio_is_not_shared_across_purposes():
     virtual = _purposes_per_virtual_position(plan)
     assert max(len(purposes) for purposes in virtual.values()) == 1
     assert len(virtual) == 2
+
+
+def test_new_cash_funds_same_gaps_as_redemption_without_inventing_holdings():
+    from lts.additional_investment import INVESTORS
+    positions = [
+        position("Amma", "F1", "X", "10", "10", "A"),
+        position("Appanna", "F2", "OLD", "10", "10", "A"),
+    ]
+    target = formation(row("A", "X", "300", "0.5"), row("A", "Y", "300", "0.5"))
+    plan = build_allocation_cascade(positions, target, additional_capital=Decimal("100"))
+    assert sum((s.market_value for s in plan.slices), Decimal(0)) == Decimal("200")
+    assert sum((s.units for s in plan.slices if s.current_isin == "X"), Decimal(0)) == Decimal("10")
+    assert all(s.disposition is TransitionDisposition.RETAIN for s in plan.slices if s.current_isin == "X")
+    assert sum((i.amount for i in plan.additional_investments), Decimal(0)) == Decimal("100")
+    assert {investor: sum((i.amount for i in plan.additional_investments if i.investor == investor), Decimal(0))
+            for investor in INVESTORS} == {"Amma": Decimal("50"), "Appanna": Decimal("50")}
+    assert {i.isin for i in plan.additional_investments} == {"X", "Y"}
+    assert composition(plan, "A", "X").adjusted_value == Decimal("150")
+    assert composition(plan, "A", "Y").adjusted_value == Decimal("150")
+    assert next(i for i in plan.additional_investments if i.investor == "Amma" and i.isin == "X").folio == "F1"
+    assert all(i.folio.startswith("NEW_FOLIO_") for i in plan.additional_investments if i.isin == "Y")
+
+
+def test_cash_never_reuses_folio_that_will_be_shared_after_reslicing():
+    positions = [position("Amma", "F1", "X", "10", "10", "A")]
+    target = formation(row("A", "X", "40", "1"), row("B", "X", "100", "1"))
+    plan = build_allocation_cascade(positions, target, additional_capital=Decimal("40"))
+    assert {s.purpose for s in plan.slices} == {"A", "B"}
+    assert all(s.disposition is TransitionDisposition.RETAIN for s in plan.slices)
+    assert all(i.folio.startswith("NEW_FOLIO_") for i in plan.additional_investments)
+    assert sum((i.amount for i in plan.additional_investments), Decimal(0)) == Decimal("40")
+
+
+def test_odd_paisa_is_conserved_by_new_investor_split():
+    positions = [position("Amma", "F1", "X", "1", "100", "A")]
+    plan = build_allocation_cascade(positions, formation(row("A", "X", "100.01", "1")),
+                                    additional_capital=Decimal("0.01"))
+    assert sum((i.amount for i in plan.additional_investments), Decimal(0)) == Decimal("0.01")
+    assert abs(plan.additional_investments[0].amount - plan.additional_investments[1].amount) == Decimal("0.01")
+    assert composition(plan, "A", "X").adjusted_value == Decimal("100.01")

@@ -23,6 +23,7 @@ from .allocation_cascade import (
     export_cascade_review_csv,
     export_transition_slices_csv,
 )
+from .additional_investment import export_additional_investments_csv
 from .current_input import CurrentInput, classify_current_positions
 from .formation_intent import build_formation_intent, _purpose_capital_from_positions
 from .fund_metadata import FundClassification, classify_scope_row
@@ -44,6 +45,7 @@ ACTIVE_ARTIFACTS = (
     "cascade_review.csv",
     "execution_playbook.csv",
     "tax_preflight_report.txt",
+    "additional_investment_plan.csv",
     "manifest.json",
 )
 
@@ -115,6 +117,7 @@ def run_lts_transition(
     publication = reviewed_capital_path(purpose_summaries_path.parent)
     reviewed = None
     reviewed_hash = None
+    additional_capital = Decimal("0")
     if not publication.is_file() and allow_legacy_current_capital:
         # A missing new-contract publication is not a legacy archive.
         # Fixture callers without an as-of retain their explicit legacy path.
@@ -140,8 +143,7 @@ def run_lts_transition(
             positions_path=positions_path, summary_path=purpose_summaries_path,
             current=_purpose_capital_from_positions(current_input.active_positions),
         )
-        if sum(reviewed.values(), Decimal("0")) > sum(_purpose_capital_from_positions(current_input.active_positions).values(), Decimal("0")):
-            raise ValueError("Additional lump-sum funding is committed; the separate LTS investment plan is not implemented yet. Do not generate an incomplete transition.")
+        additional_capital = sum(reviewed.values(), Decimal("0")) - sum(_purpose_capital_from_positions(current_input.active_positions).values(), Decimal("0"))
         reviewed_hash = sha256_file(publication)
     formation = build_formation_intent(
         purposes_path=purposes_path,
@@ -149,6 +151,7 @@ def run_lts_transition(
         purpose_summaries_path=purpose_summaries_path,
         current_positions=current_input.active_positions,
         reviewed_capital=reviewed,
+        additional_capital=additional_capital,
     )
     cascade = build_allocation_cascade(
         current_positions,
@@ -157,6 +160,7 @@ def run_lts_transition(
         classifications=classifications if lot_locks_applied else None,
         as_of=valuation_date if lot_locks_applied else None,
         existing_positions=persisted_positions,
+        additional_capital=additional_capital,
     )
     return LtsRunResult(
         positions=tuple(current_positions),
@@ -202,7 +206,7 @@ def _write_manifest(
     locked = [item for item in result.cascade.slices if item.locked]
     payload = {
         "contract": "LTS_TRANSITION",
-        "contract_version": 7,
+        "contract_version": 8,
         "as_of": as_of,
         "position_count": len(result.positions),
         "slice_count": len(result.cascade.slices),
@@ -212,6 +216,9 @@ def _write_manifest(
         "capital_source": "reviewed" if result.reviewed_capital_sha256 else "legacy_current",
         "reviewed_capital_sha256": result.reviewed_capital_sha256,
         "portfolio_market_value": format(_portfolio_value(result), "f"),
+        "additional_capital": format(sum((row.amount for row in result.cascade.additional_investments), Decimal("0")), "f"),
+        "additional_investment_count": len(result.cascade.additional_investments),
+        "target_capital": format(sum({row.purpose: row.target_capital for row in result.formation.rows}.values(), Decimal("0")), "f"),
         "artifacts": artifacts,
     }
     _write_text(destination, json.dumps(payload, indent=2, sort_keys=True) + "\n")
@@ -262,6 +269,13 @@ def persist_lts_artifacts(
         )
         artifacts["tax_preflight_report"] = tax_path.name
         written["tax_preflight_report"] = tax_path
+    investment_path = lts_root / "additional_investment_plan.csv"
+    if result.cascade.additional_investments:
+        _write_text(investment_path, export_additional_investments_csv(result.cascade.additional_investments))
+        artifacts["additional_investment_plan"] = investment_path.name
+        written["additional_investment_plan"] = investment_path
+    else:
+        investment_path.unlink(missing_ok=True)
     artifacts["manifest"] = manifest_path.name
     _write_manifest(result, manifest_path, as_of=as_of, artifacts=artifacts)
     written["manifest"] = manifest_path
@@ -388,6 +402,7 @@ def main() -> None:
         "cascade_review",
         "execution_playbook",
         "tax_preflight_report",
+        "additional_investment_plan",
         "manifest",
     ):
         path = written.get(name)
