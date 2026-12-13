@@ -51,7 +51,8 @@ def build_positions_as_of(
     for position in current_positions:
         key = (position.id.investor, position.id.folio, position.id.isin)
         groups.setdefault(key, []).append(position)
-    shared = {key: group for key, group in groups.items() if len(group) > 1}
+    shared = {key: group for key, group in groups.items()
+              if len(group) > 1 or group[0].id.slice != "slice-1"}
     later = {(t.investor, t.folio, t.isin) for t in transactions
              if t.transaction_date > formation_as_of and t.units}
     if set(shared) & later:

@@ -200,3 +200,22 @@ def test_settlement_mapping_records_the_actual_folio_without_touching_positions(
     assert order["target_folio"] == "FOLIO_Marriage"
     assert order["settled_units"] == "24.5"
     assert order["settled_amount"] == "122.50"
+
+
+def test_production_guard_prevents_legacy_redemption_unit_transfer(tmp_path):
+    import pytest
+    manifest, positions = _write_book(tmp_path, [_order()])
+    before = (manifest.read_bytes(), positions.read_bytes())
+    with pytest.raises(ValueError, match="actual purchase evidence"):
+        reconcile(manifest_path=manifest, transactions_path=tmp_path/"transactions.csv",
+                  positions_path=positions, allow_legacy_settlement=False)
+    assert (manifest.read_bytes(), positions.read_bytes()) == before
+
+
+def test_production_guard_allows_observation_without_matching_orders(tmp_path):
+    manifest, positions = _write_book(tmp_path, [_order(units_to_redeem="999")])
+    before = (manifest.read_bytes(), positions.read_bytes())
+    result = reconcile(manifest_path=manifest, transactions_path=tmp_path/"transactions.csv",
+                       positions_path=positions, allow_legacy_settlement=False)
+    assert result.pending == 1
+    assert (manifest.read_bytes(), positions.read_bytes()) == before
