@@ -30,6 +30,7 @@ from .current_input import CurrentInput, classify_current_positions
 from .formation_intent import build_formation_intent, _purpose_capital_from_positions
 from .fund_metadata import FundClassification, classify_scope_row
 from .models import TargetFormation
+from .purchase_constraints import KINDS, assess_amount, load_purchase_rules, purchase_preflight
 from .position_bridge import LtsPosition, bridge_positions
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -41,6 +42,7 @@ DEFAULT_PURPOSE_SUMMARIES_PATH = DATA_DIR / "lfs" / "purpose_summaries.csv"
 DEFAULT_FUND_SCOPE_PATH = DATA_DIR / "lps" / "funds_in_scope.csv"
 DEFAULT_LTS_ROOT = DATA_DIR / "lts"
 DEFAULT_TRANSITION_MANIFEST_PATH = DATA_DIR / "lps" / "transition_manifest.json"
+DEFAULT_PURCHASE_CONSTRAINTS_PATH = DATA_DIR / "lps" / "purchase_constraints.csv"
 
 ACTIVE_ARTIFACTS = (
     "materialized_transition_slices.csv",
@@ -64,6 +66,7 @@ class LtsRunResult:
     reviewed_capital_sha256: str | None = None
     monthly_investments: tuple[AdditionalInvestment, ...] = ()
     source_hashes: dict[str, str] = field(default_factory=dict)
+    purchase_preflight: dict | None = None
 
 
 def _scope_classifications(
@@ -105,6 +108,7 @@ def run_lts_transition(
     fund_scope_path: Path = DEFAULT_FUND_SCOPE_PATH,
     as_of: date | None = None,
     allow_legacy_current_capital: bool = False,
+    purchase_constraints_path: Path | None = None,
 ) -> LtsRunResult:
     sources = {
         "positions": positions_path, "transactions": transactions_path,
@@ -112,6 +116,10 @@ def run_lts_transition(
         "reviewed_capital": reviewed_capital_path(purpose_summaries_path.parent),
         "fund_scope": fund_scope_path,
     }
+    if purchase_constraints_path is None and positions_path == DEFAULT_POSITIONS_PATH:
+        purchase_constraints_path = DEFAULT_PURCHASE_CONSTRAINTS_PATH
+    if purchase_constraints_path is not None:
+        sources["purchase_constraints"] = purchase_constraints_path
     source_hashes = {name: sha256_file(path) for name, path in sources.items() if path.is_file()}
     persisted_positions = read_positions(positions_path)
     current_input = classify_current_positions(persisted_positions)
@@ -181,6 +189,15 @@ def run_lts_transition(
             build_folio_directory(persisted_positions), cascade.additional_investments,
         ) if reviewed_hash is not None else ()
     )
+    preflight = None
+    if purchase_constraints_path is not None:
+        if valuation_date is None:
+            valuation_date = date.fromisoformat(_infer_as_of(purpose_summaries_path))
+        preflight = purchase_preflight(
+            rules=load_purchase_rules(purchase_constraints_path), as_of=valuation_date,
+            slices=cascade.slices, additional=cascade.additional_investments,
+            monthly=monthly_investments, existing_positions=persisted_positions,
+        )
     if source_hashes != {name: sha256_file(path) for name, path in sources.items() if path.is_file()}:
         raise ValueError("LTS source evidence changed during planning.")
     return LtsRunResult(
@@ -193,6 +210,7 @@ def run_lts_transition(
         reviewed_capital_sha256=reviewed_hash,
         monthly_investments=monthly_investments,
         source_hashes=source_hashes,
+        purchase_preflight=preflight,
     )
 
 
@@ -248,6 +266,8 @@ def _write_manifest(
         "artifact_hashes": {name: sha256_file(destination.parent / filename) for name, filename in artifacts.items() if name != "manifest"},
         "artifacts": artifacts,
     }
+    if result.purchase_preflight is not None:
+        payload["purchase_preflight"] = result.purchase_preflight
     _write_text(destination, json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
 
@@ -429,20 +449,44 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--as-of", help="Optional valuation boundary; normally inferred from LFS summaries.")
     parser.add_argument("--legacy-current-capital", action="store_true", help="Explicitly use CURRENT capital for a pre-reviewed-capital archive when no publication exists.")
+    parser.add_argument("--purchase-constraints", type=Path, default=DEFAULT_PURCHASE_CONSTRAINTS_PATH,
+                        help="Dated reviewed scheme rules for the selected execution channel.")
+    parser.add_argument("--check-investment", nargs=3, metavar=("ISIN", "KIND", "AMOUNT"),
+                        help="Check one actual purchase tranche (INITIAL, ADDITIONAL or MONTHLY_SIP); requires --as-of.")
     return parser
 
 
 def main() -> None:
-    args = _parser().parse_args()
+    parser = _parser()
+    args = parser.parse_args()
+    if args.check_investment:
+        isin, kind, raw = args.check_investment
+        if not args.as_of or kind not in KINDS:
+            parser.error("--check-investment requires --as-of and INITIAL, ADDITIONAL or MONTHLY_SIP")
+        result = assess_amount(load_purchase_rules(args.purchase_constraints), isin=isin,
+                               kind=kind, amount=Decimal(raw), as_of=date.fromisoformat(args.as_of))
+        print(json.dumps(result, indent=2))
+        if result["status"] != "COMPLIANT":
+            raise SystemExit(1)
+        return
     _print_runner_and_lock_audit()
     inferred_as_of = _infer_as_of(DEFAULT_PURPOSE_SUMMARIES_PATH)
     if args.as_of is not None and args.as_of != inferred_as_of:
         raise ValueError(
             f"Explicit --as-of {args.as_of} disagrees with the LFS summary boundary {inferred_as_of}."
         )
-    result = run_lts_transition(as_of=date.fromisoformat(inferred_as_of), allow_legacy_current_capital=args.legacy_current_capital)
+    result = run_lts_transition(as_of=date.fromisoformat(inferred_as_of), allow_legacy_current_capital=args.legacy_current_capital,
+                                purchase_constraints_path=args.purchase_constraints)
     print(f"Capital source: {'reviewed' if result.reviewed_capital_sha256 else 'legacy CURRENT'}")
     written = persist_lts_artifacts(result, as_of=inferred_as_of)
+    if result.purchase_preflight is not None:
+        print(f"Purchase preflight: {result.purchase_preflight['status']}")
+        for check in result.purchase_preflight["checks"]:
+            if check["status"] != "COMPLIANT":
+                print(f"  REVIEW {check['path']} {check['reference']} {check['investor']} "
+                      f"{check['isin']} {check['kind']}: {check['amount']} — {check['status']}; "
+                      f"permitted below={check['permitted_at_or_below']}, above={check['permitted_at_or_above']}")
+        print("Proposals are not execution approvals. Review all purchase constraints and recheck actual amounts before execution.")
     print(f"Lot locks applied: {result.lot_locks_applied}")
     print(f"Positions: {len(result.positions)}")
     print(f"Slices: {len(result.cascade.slices)}")
