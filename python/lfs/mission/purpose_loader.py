@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 from datetime import date, datetime
 from decimal import Decimal
+from math import isfinite
 from typing import Mapping
 from pathlib import Path
 
@@ -87,16 +88,19 @@ def load_purposes(
         monthly_raw = row["monthly_plan"].strip()
         desired = float(desired_raw) if desired_raw else None
         monthly = float(monthly_raw) if monthly_raw else None
-        if desired is not None and desired < 0:
-            raise ValueError(f"Negative desired target for Purpose: {name}")
-        if monthly is not None and monthly < 0:
-            raise ValueError(f"Negative monthly contribution for Purpose: {name}")
+        if desired is not None and (not isfinite(desired) or desired < 0):
+            raise ValueError(f"Non-finite or negative desired target for Purpose: {name}")
+        if monthly is not None and (not isfinite(monthly) or monthly < 0):
+            raise ValueError(f"Non-finite or negative monthly contribution for Purpose: {name}")
 
+        capital = float(capital_by_purpose[name])
+        if not isfinite(capital):
+            raise ValueError(f"Non-finite capital for Purpose: {name}")
         purposes.append(
             Purpose(
                 name=name,
                 due=due,
-                capital=float(capital_by_purpose[name]),
+                capital=capital,
                 desired_target=desired,
                 monthly_contribution=monthly,
                 horizon_years=horizon if due is not None else None,

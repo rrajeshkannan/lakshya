@@ -130,6 +130,8 @@ def run_lts_transition(
         active_isins,
         positions_path=positions_path,
     )
+    if positions_path == DEFAULT_POSITIONS_PATH and not transactions_path.is_file():
+        raise FileNotFoundError("Production LTS requires the Transaction ledger for lot locks.")
     lot_locks_applied = classifications is not None and transactions_path.is_file()
     valuation_date = as_of
     if lot_locks_applied and valuation_date is None:

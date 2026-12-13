@@ -34,6 +34,7 @@ from .trajectory_execution_stage import (
 import pandas as pd
 
 from lps.funds_in_scope import load_funds_in_scope
+from lfs.mission.analytical_inputs import ensure_analytical_workspace
 from lfs.layout import (
     composition_candidates_path,
     global_survivors_path,
@@ -560,6 +561,9 @@ def run(
         log=_log,
         detail=_detail,
     )
+    analytical = ensure_analytical_workspace(OUTPUT_DIR, FINGERPRINT_DIR, histories,
+                                              as_of=valuation_date.date().isoformat(), resume=resume_from is not None)
+    _RUN_MANIFEST["analytical_inputs"] = analytical
     purposes, provenance = _prepare_purpose_inputs(valuation_date.date())
     _RUN_MANIFEST["purpose_inputs"] = provenance
     _write_manifest()

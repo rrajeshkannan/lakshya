@@ -80,27 +80,30 @@ def build_additional_investments(
     total = working_money(total)
     if not total:
         return ()
+    if any(not value.is_finite() or value < ZERO for value in funding.values()):
+        raise ValueError("Additional investment funding must be finite and nonnegative.")
     keys = sorted(key for key, value in funding.items() if value > ZERO)
     if not keys or abs(sum(funding.values(), ZERO) - total) > Decimal("0.00000001"):
         raise ValueError("Additional investment funding does not match the commitment.")
     destinations = investment_destinations(keys, slices, folio_directory)
-    rows: list[AdditionalInvestment] = []
-    first_budget = cents(total / 2)
-    for investor, budget in zip(INVESTORS, (first_budget, total - first_budget), strict=True):
-        cumulative = ZERO
-        paid = ZERO
-        for index, (purpose, isin) in enumerate(keys):
-            value = funding[(purpose, isin)] / 2
-            cumulative += value
-            rounded = budget if index == len(keys) - 1 else cents(cumulative)
-            amount = rounded - paid
-            paid = rounded
+    # Round cumulative FAMILY amounts first, then split each cumulative
+    # payable total. Both investors' cumulative budgets are monotone,
+    # including the odd-paisa final budget, so no negative final line.
+    by_investor = {investor: [] for investor in INVESTORS}
+    cumulative = previous_family = previous_first = ZERO
+    for index, (purpose, isin) in enumerate(keys):
+        value = funding[(purpose, isin)]
+        cumulative += value
+        family = total if index == len(keys) - 1 else min(total, cents(cumulative))
+        first = cents(family / 2)
+        shares = (first - previous_first, family - previous_family - (first - previous_first))
+        for investor, amount in zip(INVESTORS, shares, strict=True):
             if amount < ZERO:
                 raise ValueError("Additional investment rounding produced a negative amount.")
             folio, slice_name = destinations[(investor, purpose, isin)]
-            rows.append(AdditionalInvestment(investor, folio, isin, slice_name, purpose, value, amount))
-        if paid != budget:
-            raise ValueError("Additional investment Investor budget is not conserved.")
+            by_investor[investor].append(AdditionalInvestment(investor, folio, isin, slice_name, purpose, value / 2, amount))
+        previous_family, previous_first = family, first
+    rows = [row for investor in INVESTORS for row in by_investor[investor]]
     if sum((row.amount for row in rows), ZERO) != total:
         raise ValueError("Additional investment plan does not conserve committed money.")
     return tuple(rows)

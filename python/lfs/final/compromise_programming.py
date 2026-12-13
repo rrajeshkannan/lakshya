@@ -45,7 +45,7 @@ DATA_DIR = PROJECT_ROOT / "data"
 FINGERPRINT_DIR = PROJECT_ROOT / "output" / "fingerprints" / "composition"
 OUTPUT_DIR = PROJECT_ROOT / "output"
 
-FINAL_CONTRACT_VERSION = "2"
+FINAL_CONTRACT_VERSION = "3"
 DEFAULT_BOOTSTRAP_RESAMPLES = 5000
 DEFAULT_BOOTSTRAP_SEED = 20260906
 DEFAULT_LP_VALUES = tuple(round(1.0 + 0.25 * i, 2) for i in range(37))
@@ -455,7 +455,9 @@ def analyze_purpose(
     distances = distance_from_utopia(signatures, axes)
     results = score_compromises(distances, axes)
     sweep = lnorm_sweep(distances, axes)
-    sensitivity = leave_one_spoke_sensitivity(distances, axes)
+    # One informative spoke still permits an ordinary L2 comparison.
+    # Removing it would leave no geometry; omit only that diagnostic.
+    sensitivity = leave_one_spoke_sensitivity(distances, axes) if len(axes) > 1 else pd.DataFrame()
     bootstrap = bootstrap_robustness(
         signatures,
         axes,
