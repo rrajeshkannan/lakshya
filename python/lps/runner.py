@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -72,8 +73,16 @@ def run(as_of: date) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--as-of", required=True, type=date.fromisoformat)
+    parser.add_argument("--accept-retained", metavar="MANIFEST_SHA256",
+                        help="Explicitly accept fully retained attribution from the reviewed LTS manifest; no valuation or settlement run.")
     args = parser.parse_args()
-    run(args.as_of)
+    if args.accept_retained:
+        from lps.attribution_promotion import promote_retained
+        receipt = promote_retained(data_root=DATA_ROOT, as_of=args.as_of,
+                                   accepted_manifest_sha256=args.accept_retained)
+        print(json.dumps(receipt, indent=2))
+    else:
+        run(args.as_of)
 
 
 if __name__ == "__main__":

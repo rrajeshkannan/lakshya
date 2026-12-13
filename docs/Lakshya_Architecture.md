@@ -823,3 +823,7 @@ The current implementation should be read as an incremental realization of the e
 - No diagnostic discrepancy is to be hidden by changing an upstream domain contract.
 
 Those closed gaps do not justify moving tax assumptions, source interpretation, or transaction execution into LPS, LFS, or LTS without an explicitly earned contract.
+
+### Explicit retained attribution acceptance
+
+A human-approved, source-bound LTS proposal may establish revised Purpose-bearing Slices for fully retained physical holdings through LPS. The physical identity, units, NAV, market value and historical Transactions are conserved. No transaction is inferred. Pending physical redemptions defer promotion of the affected holding. A durable private before/after record provides acceptance provenance and retry safety; ordinary observation must later preserve this accepted state.

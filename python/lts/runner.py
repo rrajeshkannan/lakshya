@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -63,6 +63,7 @@ class LtsRunResult:
     lot_locks_applied: bool
     reviewed_capital_sha256: str | None = None
     monthly_investments: tuple[AdditionalInvestment, ...] = ()
+    source_hashes: dict[str, str] = field(default_factory=dict)
 
 
 def _scope_classifications(
@@ -105,6 +106,13 @@ def run_lts_transition(
     as_of: date | None = None,
     allow_legacy_current_capital: bool = False,
 ) -> LtsRunResult:
+    sources = {
+        "positions": positions_path, "transactions": transactions_path,
+        "purpose_intent": purposes_path, "final_summary": purpose_summaries_path,
+        "reviewed_capital": reviewed_capital_path(purpose_summaries_path.parent),
+        "fund_scope": fund_scope_path,
+    }
+    source_hashes = {name: sha256_file(path) for name, path in sources.items() if path.is_file()}
     persisted_positions = read_positions(positions_path)
     current_input = classify_current_positions(persisted_positions)
     current_positions = bridge_positions(list(current_input.active_positions))
@@ -173,6 +181,8 @@ def run_lts_transition(
             build_folio_directory(persisted_positions), cascade.additional_investments,
         ) if reviewed_hash is not None else ()
     )
+    if source_hashes != {name: sha256_file(path) for name, path in sources.items() if path.is_file()}:
+        raise ValueError("LTS source evidence changed during planning.")
     return LtsRunResult(
         positions=tuple(current_positions),
         current_input=current_input,
@@ -182,6 +192,7 @@ def run_lts_transition(
         lot_locks_applied=lot_locks_applied,
         reviewed_capital_sha256=reviewed_hash,
         monthly_investments=monthly_investments,
+        source_hashes=source_hashes,
     )
 
 
@@ -218,7 +229,7 @@ def _write_manifest(
     locked = [item for item in result.cascade.slices if item.locked]
     payload = {
         "contract": "LTS_TRANSITION",
-        "contract_version": 9,
+        "contract_version": 10,
         "as_of": as_of,
         "position_count": len(result.positions),
         "slice_count": len(result.cascade.slices),
@@ -233,6 +244,8 @@ def _write_manifest(
         "monthly_sip_total": format(sum((row.amount for row in result.monthly_investments), Decimal("0")), "f"),
         "monthly_sip_line_count": len(result.monthly_investments),
         "target_capital": format(sum({row.purpose: row.target_capital for row in result.formation.rows}.values(), Decimal("0")), "f"),
+        "source_hashes": result.source_hashes,
+        "artifact_hashes": {name: sha256_file(destination.parent / filename) for name, filename in artifacts.items() if name != "manifest"},
         "artifacts": artifacts,
     }
     _write_text(destination, json.dumps(payload, indent=2, sort_keys=True) + "\n")
@@ -449,6 +462,7 @@ def main() -> None:
         destination=DEFAULT_TRANSITION_MANIFEST_PATH,
     )
     print(f"transition_manifest: {transition_manifest.relative_to(PROJECT_ROOT)}")
+    print(f"LTS review manifest SHA-256: {sha256_file(written['manifest'])}")
 
 
 if __name__ == "__main__":

@@ -22,3 +22,6 @@ data/reviews/*/purpose_staging/staging.log
 
 # macOS metadata
 **/.DS_Store
+
+# Private human acceptance history (contains family Position records)
+/data/lps/attribution_acceptances/

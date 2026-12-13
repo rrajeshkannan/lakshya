@@ -62,7 +62,7 @@ python -m lts.runner --as-of "$AS_OF"
 
 Replace the entire example filename (including <range>) with the actual filename; angle-bracket placeholders are not shell arguments. The five runner entry points remain the same; the review runner has multiple subcommands and may be called many times.
 
-**Current capability boundary:** The reviewer-workflow increment supplies snapshots and comparisons. FUN-001 carries committed existing capital to LTS through `data/lfs/reviewed_capital.json`. The installed code must include both increments for this combined workflow. Additional funding commitments are supported in staging. Additional lump-sum investment planning is available in LTS. Fund-level monthly SIP planning is available in LTS. Retained attribution promotion and full multi-slice CAS reconciliation remain subsequent increments. Consult the engineering understanding document and merged release state before proceeding with those operations.
+**Current capability boundary:** The reviewer-workflow increment supplies snapshots and comparisons. FUN-001 carries committed existing capital to LTS through `data/lfs/reviewed_capital.json`. The installed code must include both increments for this combined workflow. Additional funding commitments are supported in staging. Additional lump-sum investment planning is available in LTS. Fund-level monthly SIP planning is available in LTS. Fully retained attribution acceptance is available; mixed holdings and full multi-slice CAS reconciliation remain subsequent increments. Consult the engineering understanding document and merged release state before proceeding with those operations.
 
 ---
 
@@ -610,6 +610,20 @@ ELSS lock-in is already classified. Acquisition-date tax consequences, STCG/LTCG
 
 LTS must not become a second portfolio optimizer and cannot execute transactions automatically.
 
+## 11B.1 Explicit acceptance of fully retained attribution
+
+After reviewing the complete LTS proposal, before external trades or any further CAS import, copy the manifest SHA-256 printed by LTS. Accept only when satisfied. Use exclusive operator access; do not run other writers in parallel.
+
+```bash
+python -m lps.runner --as-of "$AS_OF" --accept-retained <reviewed-manifest-sha256>
+```
+
+Replace the placeholder with the exact 64-character digest. This is an alternative mode of the existing LPS runner, **not** a valuation/reconciliation run. It verifies as-of, reviewed source and artifact hashes, transaction-derived physical units, retained physical identities and exact valuation conservation. It does not alter Transactions, pending redemption orders or prospective purchase plans. It promotes only holdings with no positive redemption portion. A holding partly or wholly awaiting redemption remains unchanged and is reported as deferred; resolving mixed residual attribution belongs to subsequent physical settlement work.
+
+The durable private record under `data/lps/attribution_acceptances/<manifest-sha256>/` contains the before/after Position books, manifest, reviewed slices and acceptance receipt. The record is published before atomic Position replacement; repeating the same command can finish an interrupted replacement or return the already accepted receipt while sources remain unchanged. A different current book is rejected. Preserve this history privately; the directory is gitignored. After acceptance the old reviewed-capital source Position hash no longer matches the updated book, so do not rerun LTS using that old committed review. Keep the accepted proposal for execution and future reconciliation.
+
+**Important current limitation:** routine CAS import still reconstructs primary slices and can lose accepted associations. Until increment 08 lands, do not blindly import another CAS after promoting multiple Slices; back up and reconcile explicitly.
+
 ## 11C. Purpose-dedicated folios and settlement
 
 A reinvestment does not join whatever folio the investor already holds in that fund. `RETAIN` stays on the current physical folio. A new purchase reuses a folio only when that folio is already dedicated to the same investor, purpose, and ISIN. Otherwise the order names a placeholder:
@@ -638,7 +652,7 @@ python -m lps.runner --as-of YYYY-MM-DD
 
 Each mapped order changes from `PENDING` to `SETTLED`. `settled_at` becomes `settled_date`. The placeholder `target_folio` becomes `actual_folio`. The order stores `settled_units` and `settled_amount`. The match is the order id. Leave a row out until that trade has actually settled. CAS import remains the path that writes the raw transaction ledger.
 
-**Reconciliation caution:** This is the currently implemented settlement metadata operation, not proof that every accepted Slice or actual purchase was promoted into factual Positions. Subsequent source imports and redemption matching have known multi-slice and source/target-unit limitations. Before running the subsequent-CAS reconciliation on a changed book, keep a private backup and review the pending orders, observed transactions and units; stop on discrepancies. Immediate retained attribution promotion and the human ambiguity-resolution loop are agreed future increments. Do not create fictitious transactions or treat placeholder folios as established holdings.
+**Reconciliation caution:** This is the currently implemented settlement metadata operation, not proof that every accepted Slice or actual purchase was promoted into factual Positions. Subsequent source imports and redemption matching have known multi-slice and source/target-unit limitations. Before running the subsequent-CAS reconciliation on a changed book, keep a private backup and review the pending orders, observed transactions and units; stop on discrepancies. Fully retained attribution can be explicitly accepted as described above; mixed retained/redemption holdings and the human ambiguity-resolution loop remain future increments. Do not create fictitious transactions or treat placeholder folios as established holdings.
 
 ---
 
