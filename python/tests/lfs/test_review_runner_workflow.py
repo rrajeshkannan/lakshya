@@ -227,3 +227,42 @@ def test_invalid_additional_funding_does_not_advance_turn(tmp_path, bad):
     with pytest.raises(ValueError):
         _run(data, "turn", "--input", str(directory / "simulation_input_latest.csv"), "--additional-monthly-sip", bad)
     assert (directory / "staging_state.json").read_bytes() == before
+
+
+def test_monthly_only_addition_preserves_existing_transition_and_paise(tmp_path):
+    from datetime import date
+    from decimal import Decimal as D
+    from lts.runner import run_lts_transition
+    data, directory = _fixture(tmp_path)
+    _run(data, "init")
+    template = directory / "simulation_input_latest.csv"
+    template.write_text("purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct\nA,,,,50\nB,,,,50\n")
+    _run(data, "turn", "--input", str(template), "--additional-monthly-sip", "0.03")
+    _run(data, "commit")
+    with (data / "lfs" / "purpose.csv").open(newline="") as f:
+        assert {row["name"]: D(row["monthly_plan"]) for row in csv.DictReader(f)} == {"A": D("10.02"), "B": D("10.01")}
+    result = run_lts_transition(purposes_path=data/"lfs"/"purpose.csv",
+        positions_path=data/"lps"/"positions.csv", purpose_summaries_path=data/"lfs"/"purpose_summaries.csv",
+        transactions_path=data/"lps"/"absent-transactions.csv", fund_scope_path=data/"lps"/"absent-scope.csv",
+        as_of=date.fromisoformat(AS_OF))
+    assert {row.purpose: row.target_capital for row in result.formation.rows} == {"A": D(100), "B": D(200)}
+
+
+def test_previous_reviewed_capital_schema_remains_readable(tmp_path):
+    from datetime import date
+    from decimal import Decimal as D
+    from lts.runner import run_lts_transition
+    data, directory = _fixture(tmp_path)
+    _run(data, "init")
+    _run(data, "commit")
+    path = data / "lfs" / "reviewed_capital.json"
+    payload = json.loads(path.read_text())
+    payload["schema_version"] = 1
+    for key in ("additional_capital", "initial_monthly_sip", "additional_monthly_sip"):
+        del payload[key]
+    path.write_text(json.dumps(payload))
+    result = run_lts_transition(purposes_path=data/"lfs"/"purpose.csv",
+        positions_path=data/"lps"/"positions.csv", purpose_summaries_path=data/"lfs"/"purpose_summaries.csv",
+        transactions_path=data/"lps"/"absent-transactions.csv", fund_scope_path=data/"lps"/"absent-scope.csv",
+        as_of=date.fromisoformat(AS_OF))
+    assert {row.purpose: row.target_capital for row in result.formation.rows} == {"A": D(100), "B": D(200)}

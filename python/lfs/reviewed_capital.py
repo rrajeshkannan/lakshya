@@ -60,7 +60,7 @@ def target_capital(
     seed = {name: cents(value) for name, value in current.items()}
     extra = working_money(additional_capital)
     if sum(reviewed.values(), ZERO) != sum(seed.values(), ZERO) + extra:
-        raise ValueError("Reviewed capital does not conserve the staging seed.")
+        raise ValueError("Reviewed capital does not conserve the staging seed plus additional funding.")
     if reviewed == seed and extra == ZERO:
         return dict(current)
     result = {
@@ -77,7 +77,7 @@ def target_capital(
     if any(value < ZERO for value in result.values()):
         raise ValueError("Reviewed capital reconciliation produced a negative TARGET.")
     if sum(result.values(), ZERO) != sum(current.values(), ZERO) + extra:
-        raise ValueError("TARGET capital does not conserve exact CURRENT capital.")
+        raise ValueError("TARGET capital does not conserve exact CURRENT capital plus additional funding.")
     return result
 
 
