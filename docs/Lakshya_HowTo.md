@@ -209,7 +209,7 @@ achievability_latest.csv
 staging_state.json
 ```
 
-The authoritative `data/lfs/purpose.csv` is not changed by INIT. `staging.log` is a forensic log.
+The authoritative `data/lfs/purpose.csv` is not changed by INIT. `staging.log` is a forensic log. INIT prepares a whole-family review, next-turn CSV and immutable baseline snapshot. Repeating INIT for the same date is refused to protect the accumulated review. Use `python -m lfs.review_runner review --as-of YYYY-MM-DD` to inspect or recover the completed turn without replaying it.
 
 Purpose Staging does not alter FUND, TEAM, COMPOSITION, MISSION, FINAL, or the selected FINAL Composition.
 
@@ -269,9 +269,12 @@ Changing `desired` or the horizon is outside the staging lever set; such a chang
 
 # 7. MANUAL CHECKPOINT — inspect every turn
 
-After every turn, inspect:
+After every turn, the runner prepares a fresh whole-family review, the change since the prior turn, an editable next-turn template, and an immutable snapshot under `simulations/turn_NNN/`. It prints the paths and outstanding pools. If presentation fails after a successful financial turn, use `review` to finish the presentation; do not repeat the financial turn. Existing completed snapshots are never overwritten. Inspect:
 
 ```text
+output/purpose_staging/YYYY-MM-DD/purpose_review_latest.csv
+output/purpose_staging/YYYY-MM-DD/purpose_review_delta_latest.csv
+output/purpose_staging/YYYY-MM-DD/simulation_input_latest.csv
 output/purpose_staging/YYYY-MM-DD/purposes_staged.csv
 output/purpose_staging/YYYY-MM-DD/reconciliation_ledger.csv
 output/purpose_staging/YYYY-MM-DD/achievability_latest.csv

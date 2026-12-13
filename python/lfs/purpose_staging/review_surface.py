@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 from datetime import date, datetime
+from decimal import Decimal
 from io import StringIO
 from pathlib import Path
 
@@ -123,7 +124,7 @@ def _final_evidence(data_dir: Path, as_of: str) -> dict[str, tuple[str, float | 
     return result
 
 
-def refresh_review_surface(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
+def refresh_review_surface(as_of: str, *, data_dir: Path = DATA_DIR, normalize_staged: bool = True) -> Path:
     date.fromisoformat(as_of)
     directory = data_dir.parent / "output" / "purpose_staging" / as_of
     staged_path = directory / "purposes_staged.csv"
@@ -195,7 +196,53 @@ def refresh_review_surface(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
             "achievability_status": status,
         })
 
-    _write_csv(staged_path, PURPOSE_FIELDS, normalized_rows)
+    if normalize_staged:
+        _write_csv(staged_path, PURPOSE_FIELDS, normalized_rows)
     output = directory / "purpose_review_latest.csv"
     _write_csv(output, REVIEW_FIELDS, review_rows)
     return output
+
+
+
+def write_review_delta(latest: Path, destination: Path, *, previous: Path | None) -> Path:
+    """Explain the change in required return since the previous completed turn.
+
+    Rates in the source are decimal fractions. Report differences in
+    percentage points, without claiming a probability of achieving a goal.
+    Blank evidence stays blank. INIT is a baseline, not a fabricated change.
+    """
+    current = {row["purpose"]: row for row in _read_csv(latest)}
+    prior = {} if previous is None else {row["purpose"]: row for row in _read_csv(previous)}
+    if previous is not None and set(prior) != set(current):
+        raise ValueError("Purpose coverage changed between review turns.")
+    fields = [
+        "purpose", "previous_capital", "capital", "previous_monthly_sip", "monthly_sip",
+        "previous_required_annual_return", "required_annual_return",
+        "required_return_change_pp", "change_in_required_return", "previous_achievability_status",
+        "achievability_status", "selected_composition",
+    ]
+    rows = []
+    for name, row in current.items():
+        old = prior.get(name, {})
+        before, after = old.get("required_annual_return", ""), row["required_annual_return"]
+        delta, direction = "", "baseline" if previous is None else "not_comparable"
+        if before and after:
+            change = (Decimal(after) - Decimal(before)) * 100
+            delta = format(change, "f")
+            direction = "decreased" if change < 0 else "increased" if change > 0 else "unchanged"
+        rows.append({
+            "purpose": name,
+            "previous_capital": old.get("current_corpus", ""),
+            "capital": row["current_corpus"],
+            "previous_monthly_sip": old.get("monthly_sip", ""),
+            "monthly_sip": row["monthly_sip"],
+            "previous_required_annual_return": before,
+            "required_annual_return": after,
+            "required_return_change_pp": delta,
+            "change_in_required_return": direction,
+            "previous_achievability_status": old.get("achievability_status", ""),
+            "achievability_status": row["achievability_status"],
+            "selected_composition": row["selected_composition"],
+        })
+    _write_csv(destination, fields, rows)
+    return destination
