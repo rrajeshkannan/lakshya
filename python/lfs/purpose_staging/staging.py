@@ -325,7 +325,7 @@ def _apply_acquisitions(staged: dict[str, dict[str, str]], rows: list[dict[str, 
     cumulative_sip_pct = Decimal("0")
     for row in rows:
         name = row["purpose"].strip()
-        cp = Decimal(row.get("capital_acquire_pct", "").strip() or "0")
+        cp = Decimal((row.get("capital_acquire_pct") or "").strip() or "0")
         if cp:
             cumulative_capital_pct += cp
             if cumulative_capital_pct > 100:
@@ -337,7 +337,7 @@ def _apply_acquisitions(staged: dict[str, dict[str, str]], rows: list[dict[str, 
             staged[name]["value"] = format(working_money(staged[name]["value"]) + amount, "f")
             ledger.append({"turn": turn, "kind": "ACQUIRE_CAPITAL", "purpose": name, "amount": f"{amount:.2f}", "pool_after": f"{base_capital - acquired_capital:.2f}"})
             logger.info("TURN=%s ACQUIRE_CAPITAL purpose=%s pct=%.4f amount=%.2f pool=%.2f", turn, name, cp, amount, base_capital - acquired_capital)
-        sp = Decimal(row.get("sip_acquire_pct", "").strip() or "0")
+        sp = Decimal((row.get("sip_acquire_pct") or "").strip() or "0")
         if sp:
             cumulative_sip_pct += sp
             if cumulative_sip_pct > 100:
