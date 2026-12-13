@@ -22,9 +22,7 @@ from lfs.final.compromise_programming import (
 from core.hashing import sha256_file
 from lfs.layout import (
     final_checkpoint_path,
-    final_summary_path,
     final_evidence_prefix,
-    achievability_path,
     purpose_intent_path,
     lfs_manifest_path,
     mission_survivors_path,
