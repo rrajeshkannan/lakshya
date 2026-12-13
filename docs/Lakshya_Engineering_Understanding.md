@@ -193,7 +193,7 @@ These decisions extend the rationale without claiming the planned features are i
 - [x] 04 — Additional resource introduction and accounting (PR #11 merged).
 - [x] 05 — New lump-sum investment line items with prospective folio identities (PR #12 merged).
 - [x] 05a — FUN-003 zero-Position Purpose (PR #13 merged).
-- [ ] 06 — Monthly SIP line items with Purpose-dedicated folios and 50:50 Investor funding.
+- [x] 06 — Monthly SIP line items with Purpose-dedicated folios and 50:50 Investor funding (PR #14 merged).
 - [ ] 07 — Retained Slice attribution promotion.
 - [ ] 08 — Preserve accepted Slices through routine CAS imports.
 - [ ] 09 — Physical settlement lifecycle and replay safety.
@@ -222,3 +222,11 @@ A fulfilled Purpose can be closed by the human. Actual consumption is establishe
 ### Increment 06 — recurring monthly investment plan
 
 LTS consumes the complete committed monthly_plan per Purpose (not the additional delta) and the frozen FINAL weights, independent of the immediate portfolio cascade adjustments. Reuse the amount-based investment row and dedicated-folio/Slice destination resolver introduced in increment 05. A Purpose with no current or TARGET capital remains eligible for a positive monthly budget. Paise rounding preserves each Purpose total and the family-wide 50:50 Amma/Appanna split within one paisa. The plan uses the same prospective destination as any matching additional lump-sum instruction and never creates factual holdings or mandates. Monthly plan output and manifest totals are separate from CURRENT/ immediate TARGET and redemption orders. Legacy CURRENT-only replay does not claim a reviewed monthly plan. Actual SIP mandate comparison and purchase reconciliation remain human/ future lifecycle work. Closure surplus and freed SIP are allocated explicitly through the common pools; Retirement is the human-selected final recipient, not an automatic rule.
+
+### Increment 07 — explicit retained attribution acceptance
+
+LTS manifest v10 binds source bytes and review artifact hashes. The human accepts the exact manifest digest via the LPS runner before physical execution. Verify observed transaction-derived units and valuation, then promote fully retained physical holdings to their reviewed Slice attribution; do not promote holdings with positive pending redemption portions until their residual attribution is resolved. Archive the before/after Position books and accepted proposal privately before atomic Position replacement. No Transaction or purchase placeholder becomes factual through this operation. Same acceptance can be retried against its before/after hash; later changed evidence requires reconciliation. Routine CAS preservation remains increment 08. Exclusive single-operator access is required.
+
+### FUN-007 — fund-specific purchase amount constraints (owner requested)
+
+- [ ] 06a — Validate executable lump-sum and monthly SIP amounts against each scheme/plan's applicable minimums and permitted amount increments/multiples (including initial versus subsequent purchase where applicable). Source and date the constraints; do not assume universal values. Apply to all prospective purchase paths including reinvestment. Preserve committed Purpose and family funding and 50:50 policy where feasible; surface residuals/infeasible allocations for explicit human review instead of silently changing FINAL or inventing money. Determine the simplest rounding/reconciliation contract before implementation.
