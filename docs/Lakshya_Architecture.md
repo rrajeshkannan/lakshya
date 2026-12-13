@@ -843,3 +843,7 @@ Each LTS order is one economic intention with 0..many redemption Transactions an
 ### Observed attribution acceptance
 
 After CAS establishes physical units and settlement validates order lineage, LPS may accept the intended Purpose automatically for a fully explained unassigned dedicated holding. It never overwrites accepted attribution from an old order. Shared-holding ambiguity during CAS import and mixed/unassigned/residual observations use a human full-holding allocation bound to exact unit-bearing evidence and previous attribution. Validation conserves physical units and current value; the review is local, and accepted before/after books are privately archived for the post-observation path. Purpose closure remains a human decision; physical consumption is observed, surviving capital is explicitly reallocated, and old history is preserved.
+
+### Purchase constraint preflight
+
+Scheme/plan purchase rules are dated, source-reviewed LPS metadata keyed by ISIN and transaction kind. LTS consumes those facts to check prospective lump sums, SIP installments and estimated reinvestment proceeds; the rule hash and per-line checks live in the existing LTS manifest. Unknown or invalid constraints produce review alerts, not implicit approval. Actual execution-day checks use the real amount and applicable initial/additional/SIP context. No change to selected Compositions, economic budgets, proposed units or factual Positions. Amount alternatives and residuals are advisory, with any redistribution remaining human-controlled.

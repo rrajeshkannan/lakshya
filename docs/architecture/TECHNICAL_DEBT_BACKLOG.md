@@ -28,3 +28,7 @@ These entry points were not part of that sequence, and nothing in the live path 
 - `python/team_analysis/run_team_pipeline.py` is the live FUND/TEAM function production calls. The filename looks like a command. It is not one, and renaming it would only move imports.
 
 Live runners stay on the paths above. Moving them into new stage folders would change the sequence that just reconciled.
+
+### FUN-007 — scheme-specific purchase constraints
+
+Increment 06a implements source-dated minimum and increment preflight across all prospective purchase paths, plus execution-day amount checks. Actual rule population requires reviewer evidence. Remaining: optional constrained cross-line allocation preserving reviewed budgets and investor split where feasible; additional AMC eligibility/availability/maximum and mandate constraints. Do not silently round or redistribute funding.
