@@ -39,7 +39,7 @@ python -m lts.runner --as-of 2026-09-30
 | `python -m lfs.review_runner` | Purpose Staging. `init`, `turn`, and `commit`. |
 | `python -m lts.runner` | Tax-lock cascade, execution playbook, and the transition manifest. |
 
-`lps.runner` prints the valuation date it was given. It also prints the as-of on the transition manifest when that file is present. Reinvestment orders use one folio per investor, purpose, and fund (`NEW_FOLIO_<INVESTOR>_<PURPOSE>_<ISIN_SUFFIX>` until the AMC folio is known). After you execute a trade, record it in `data/lps/settlement_mapping.csv` and run `lps.runner` again. The operating steps are in `docs/Lakshya_HowTo.md`.
+`lps.runner` prints the valuation date it was given. It also prints the as-of on the transition manifest when that file is present. Reinvestment orders use one folio per investor, purpose, and fund (`NEW_FOLIO_<INVESTOR>_<PURPOSE>_<ISIN_SUFFIX>` until the AMC folio is known). After you execute a trade, record it in `data/lps/settlement_mapping.csv` and run `lps.runner` again. Use the [annual operator runbook](docs/Lakshya_HowTo.md) for the complete runner sequence, mandatory human checkpoints, multi-turn review and compensating reversals, recovery, and known capability boundaries. Do not treat the short command list as an unattended script.
 
 ```bash
 pytest python/tests/

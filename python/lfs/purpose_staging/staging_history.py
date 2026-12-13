@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import json
 import shutil
+import tempfile
 from pathlib import Path
 
 from .staging import PURPOSE_FIELDS, TURN_FIELDS
@@ -70,7 +71,7 @@ def snapshot_current_staging(
     snapshot = directory / "simulations" / f"turn_{turn:03d}"
     if snapshot.exists():
         raise FileExistsError(f"Simulation snapshot already exists: {snapshot}")
-    snapshot.mkdir(parents=True)
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
 
     required = [
         "purposes_staged.csv",
@@ -78,19 +79,30 @@ def snapshot_current_staging(
         "reconciliation_ledger.csv",
         "staging_state.json",
     ]
-    for name in required:
-        source = directory / name
-        if not source.is_file():
-            raise FileNotFoundError(f"Required staging artifact missing: {source}")
-        shutil.copy2(source, snapshot / name)
-
-    if turn_input is not None:
-        if not turn_input.is_file():
-            raise FileNotFoundError(f"Simulation input missing: {turn_input}")
-        shutil.copy2(turn_input, snapshot / "simulation_input.csv")
-
-    review = directory / "purpose_review_latest.csv"
-    if include_review and review.is_file():
-        shutil.copy2(review, snapshot / "purpose_review.csv")
+    # Publish only after every requested artifact is copied. A failed copy
+    # must not leave a directory that looks like a completed immutable turn.
+    temporary = Path(tempfile.mkdtemp(prefix=".turn-", dir=snapshot.parent))
+    try:
+        for name in required:
+            source = directory / name
+            if not source.is_file():
+                raise FileNotFoundError(f"Required staging artifact missing: {source}")
+            shutil.copy2(source, temporary / name)
+        if turn_input is not None:
+            if not turn_input.is_file():
+                raise FileNotFoundError(f"Simulation input missing: {turn_input}")
+            shutil.copy2(turn_input, temporary / "simulation_input.csv")
+        if include_review:
+            for source_name, target_name in (
+                ("purpose_review_latest.csv", "purpose_review.csv"),
+                ("purpose_review_delta_latest.csv", "purpose_review_delta.csv"),
+            ):
+                source = directory / source_name
+                if source.is_file():
+                    shutil.copy2(source, temporary / target_name)
+        temporary.rename(snapshot)
+    finally:
+        if temporary.exists():
+            shutil.rmtree(temporary)
 
     return snapshot
