@@ -835,3 +835,7 @@ CAS evidence establishes physical holding totals, never virtual Purpose associat
 ### Purpose-capital projection for annual review
 
 LPS validates the latest accepted Position book against current transaction totals and valuation at T, then aggregates existing market value by Purpose. LFS consumes the capital projection in memory and records its exact amounts and source provenance in the existing manifest. MISSION and trajectory preparation use a shared deterministic input digest; no separate Position or Purpose-capital CSV is needed. The analytical date determines NAV statistics and Purpose horizon; it is not an attribution-effective date. No historical unit reconstruction or attribution replay. LTS receives the full current Position book directly from LPS and formation intent directly from LFS.
+
+### Evidence-backed physical settlement
+
+The LPS reconciler never moves physical units between holdings. CAS import establishes redemption and purchase units separately. A uniquely matched redemption moves the order to FULFILLED; verified explicit linkage to an actual Purchase moves it to SETTLED. Neither status establishes Purpose attribution. The original LTS proposal is retained alongside actual folio, units, amount and transaction evidence. Evidence cannot be reused or rewritten on replay. Ambiguous matches remain unresolved. Human attribution acceptance and cash/partial execution reconciliation remain separate concerns.

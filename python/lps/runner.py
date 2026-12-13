@@ -37,7 +37,9 @@ def _ledger_counts(positions: list[Position]) -> tuple[int, int]:
 
 def run(as_of: date) -> None:
     """Fetch NAV coverage, reprice the book, then reconcile settlements."""
-    read_transactions(DEFAULT_TRANSACTIONS_PATH)
+    transactions = read_transactions(DEFAULT_TRANSACTIONS_PATH)
+    if any(t.units and t.transaction_date > as_of for t in transactions):
+        raise ValueError("Transaction evidence extends beyond the observation date.")
     current = read_positions(DEFAULT_POSITIONS_PATH)
     isins = list(
         dict.fromkeys(position.id.isin for position in current if position.units != 0)

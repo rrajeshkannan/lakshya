@@ -100,3 +100,5 @@ The following remain mandatory:
 Use the LTS files to review the transition. Do not treat them as orders to place. The human still executes outside Lakshya, and a later source import is what changes LPS.
 
 For the operating steps, see `docs/Lakshya_HowTo.md`. For the contracts, see `docs/Lakshya_Architecture.md` and `docs/Lakshya_Pipeline_Sequence.md`.
+
+**Increment 09:** Physical settlement now updates only transition-order metadata using verified CAS evidence. It no longer debits or credits Positions; explicit mapping must match an observed purchase following an observed redemption. Legacy settled manifests without evidence require human review. See the current HowTo for restrictions and archival preflight.

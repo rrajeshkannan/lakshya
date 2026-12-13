@@ -149,3 +149,24 @@ def test_settled_mapping_immutable(tmp_path):
     with pytest.raises(ValueError, match="Cannot change"):
         reconcile(**paths, settlement_mapping_path=mapping(tmp_path, "ORD-001,ACTUAL,62.5,12480,2026-09-08\n"))
     assert paths["manifest_path"].read_bytes() == before
+
+
+def test_cas_import_then_reconcile_preserves_observed_units(tmp_path):
+    from lps.cas_import.runner import persist_investor_observation
+    from lps.transaction_persistence import read_transactions
+    from lps.position_persistence import read_positions
+    paths = book(tmp_path, transactions=OPENING,
+                 positions="Amma,F1,SRC,slice-1,100,500,50000,A\n")
+    incoming = tmp_path/"incoming.csv"
+    incoming.write_text(HEADER+OPENING+REDEMPTION+PURCHASE)
+    transactions = read_transactions(incoming)
+    for investor in ("Amma", "Appanna"):
+        persist_investor_observation(investor, [t for t in transactions if t.investor == investor],
+                                     transactions_path=paths["transactions_path"], positions_path=paths["positions_path"])
+    before = paths["positions_path"].read_bytes()
+    result = reconcile(**paths, settlement_mapping_path=mapping(tmp_path))
+    assert result.settled == 1
+    assert paths["positions_path"].read_bytes() == before
+    rows = read_positions(paths["positions_path"])
+    assert {(p.id.folio, str(p.units), p.purpose) for p in rows} == {
+        ("F1", "75", "A"), ("ACTUAL", "62.4", None)}

@@ -62,7 +62,7 @@ python -m lts.runner --as-of "$AS_OF"
 
 Replace the entire example filename (including <range>) with the actual filename; angle-bracket placeholders are not shell arguments. The five runner entry points remain the same; the review runner has multiple subcommands and may be called many times.
 
-**Current capability boundary:** The reviewer-workflow increment supplies snapshots and comparisons. FUN-001 carries committed existing capital to LTS through `data/lfs/reviewed_capital.json`. The installed code must include both increments for this combined workflow. Additional funding commitments are supported in staging. Additional lump-sum investment planning is available in LTS. Fund-level monthly SIP planning is available in LTS. Fully retained attribution acceptance and safe preservation of accepted Slices across routine CAS imports are available. Ambiguous changed shared holdings and actual purchase settlement still require the subsequent reconciliation increments. Consult the engineering understanding document and merged release state before proceeding with those operations.
+**Current capability boundary:** The reviewer-workflow increment supplies snapshots and comparisons. FUN-001 carries committed existing capital to LTS through `data/lfs/reviewed_capital.json`. The installed code must include both increments for this combined workflow. Additional funding commitments are supported in staging. Additional lump-sum investment planning is available in LTS. Fund-level monthly SIP planning is available in LTS. Fully retained attribution acceptance and safe preservation of accepted Slices across routine CAS imports are available. Evidence-backed physical settlement is available. Ambiguous changed shared holdings and human acceptance of post-trade attribution remain subsequent work. Consult the engineering understanding document and merged release state before proceeding with those operations.
 
 ---
 
@@ -140,7 +140,7 @@ After the statement import, price the family book before LFS:
 python -m lps.runner --as-of YYYY-MM-DD
 ```
 
-That command asks `lps.nav_engine` to cache mfapi.in history under `data/nav/` for each active holding through the date, asks `lps.valuator` to set market value to units times that NAV, then reconciles `data/lps/transition_manifest.json`. A fund whose newest stored print is already on or after the date is not fetched again. When `data/lps/settlement_mapping.csv` has rows, those orders are marked settled from the folio, units, amount, and date you entered. The steps are in section 11C.
+That command asks `lps.nav_engine` to cache mfapi.in history under `data/nav/` for each active holding through the date, asks `lps.valuator` to set market value to units times that NAV, then reconciles `data/lps/transition_manifest.json`. A fund whose newest stored print is already on or after the date is not fetched again. When `data/lps/settlement_mapping.csv` has rows, the reconciler verifies them against actual CAS purchase evidence and an observed redemption before marking the order settled. The steps are in section 11C.
 
 ## 1C. Review Fund scope
 
@@ -636,23 +636,34 @@ NEW_FOLIO_<INVESTOR>_<PURPOSE>_<ISIN_SUFFIX>
 
 Indian mutual-fund redemptions apply FIFO inside one folio of one scheme. Lots in another folio are a separate queue. If Edu_B and Retirement purchases share one folio, a later redemption of either goal consumes the oldest units in that folio, including units bought for the other goal. One folio per purpose keeps each goal's acquisition sequence intact.
 
-The playbook is a review plan. You place the trades at the AMC. The AMC then assigns the real folio number, units, and amount. Record each completed order in `data/lps/settlement_mapping.csv`. The file is already in the repository with this header and no rows:
-
-```text
-order_id,actual_folio,actual_units,actual_amount,settled_date
-```
-
-`order_id` is the id in `data/lps/transition_manifest.json`, such as `ORD-001`. `actual_folio` is the folio number the AMC opened. `actual_units` and `actual_amount` are what was allotted. `settled_date` is `YYYY-MM-DD`.
-
-Then run:
+The playbook is a review plan. You place the trades at the AMC. The physical source of truth remains the subsequent CAS. Keep a private backup, the reviewed LTS plan and transition manifest. Import the full-history CAS for the affected Investor(s) using the ordinary CAS runner, then run LPS valuation/reconciliation at the new observation date:
 
 ```bash
 python -m lps.runner --as-of YYYY-MM-DD
 ```
 
-Each mapped order changes from `PENDING` to `SETTLED`. `settled_at` becomes `settled_date`. The placeholder `target_folio` becomes `actual_folio`. The order stores `settled_units` and `settled_amount`. The match is the order id. Leave a row out until that trade has actually settled. CAS import remains the path that writes the raw transaction ledger.
+The reconciliation states are:
 
-**Reconciliation caution:** This is the currently implemented settlement metadata operation, not proof that every accepted Slice or actual purchase was promoted into factual Positions. Unchanged shared holdings now survive CAS imports, but changed shared holdings and redemption/purchase matching still have known attribution and source/target-unit limitations. The production LPS runner blocks legacy settlement mutations when a matching redemption or mapping is found, until actual purchase evidence can be handled in increment 09. This stop may occur after safe NAV repricing; no settlement status or physical units are written by the blocked reconciliation. Before running the subsequent-CAS reconciliation on a changed book, keep a private backup and review the pending orders, observed transactions and units; stop on discrepancies. Fully retained attribution can be explicitly accepted as described above; mixed retained/redemption holdings and the human ambiguity-resolution loop remain future increments. Do not create fictitious transactions or treat placeholder folios as established holdings.
+| Status | Meaning |
+|---|---|
+| PENDING | No uniquely matched source redemption yet |
+| FULFILLED | Actual post-plan redemption observed; purchase not yet verified |
+| SETTLED | Both source redemption and explicitly linked actual purchase observed |
+
+A unique exact redemption or uniquely identified aggregate/subset of planned orders is matched automatically. Equal quantities, competing redemptions, duplicate indistinguishable transactions and partial/unmatched executions remain unresolved. No guessing by earliest order or row order. The CAS import has already established physical units; reconciliation never debits or credits units, creates a placeholder Position, or changes Purpose attribution.
+
+To link the reinvestment, use the existing human-maintained `data/lps/settlement_mapping.csv`:
+
+```text
+order_id,actual_folio,actual_units,actual_amount,settled_date
+ORD-001,F123,62.4,12480,2026-10-15
+```
+
+This is illustrative, not actual family data. Use the real order ID and the actual purchase row's folio, allotted units, amount and date from the CAS. The linked purchase must be a positive-unit Purchase (not SIP or dividend reinvestment), in the planned target Investor and ISIN, at the intended existing folio or a real folio resolving a NEW_FOLIO placeholder, and on/after its verified redemption date. The submitted amount and units must match one unique actual transaction exactly. Run the same LPS command again. Missing evidence leaves the order unsettled; inconsistent, duplicate or reused evidence is rejected. The manifest records separate redemption and purchase evidence, actual_folio and settled units/amount; the original proposed target_folio remains unchanged. A replay validates already-linked evidence and does not repeat the settlement. Do not edit the manifest statuses manually.
+
+One purchase per order is the supported unambiguous mapping in this increment. Split or combined purchase transactions, different existing target folios, revised source evidence, unmatched/partial redemptions, changed shared source holdings and residual attribution require the human reconciliation increment. Source proceeds and purchase amount may differ because of deductions, cash residuals or other external funding; this state establishes the two observed physical legs, not cash-budget conservation, tax finality or proof of Purpose attribution. Newly observed folios remain unassigned until accepted; dedicated existing folios retain their prior attribution. Additional lump-sum and SIP plans are not redemption orders.
+
+**Manifest safety:** before starting another annual plan, resolve or explicitly retire the outstanding orders and privately archive the old transition manifest, mapping, reviewed artifacts and evidence. Move the old manifest and clear the old mapping only after that deliberate review; never reset statuses or carry old order IDs into the next plan. Do not replan at the same boundary after observing execution. The exporter refuses to replace nonempty differing orders; exact same proposal is a no-op. This guard protects the LPS order book; the LTS runner can generate proposed artifacts before reaching the export guard, so perform the archive/review preflight before rerunning LTS. Legacy FULFILLED/SETTLED orders without verifiable evidence require review before reuse. Do not manufacture transactions or manually flatten accepted slices. Increment 10 will handle the explicit human attribution/ambiguity loop.
 
 ---
 
@@ -789,7 +800,7 @@ CURRENT → TARGET
 [ ] Place the trades at the AMC
 [ ] Record each settlement in data/lps/settlement_mapping.csv
     order_id,actual_folio,actual_units,actual_amount,settled_date
-[ ] Back up and review subsequent source evidence; resolve known reconciliation limitations before applying the settlement map
+[ ] Import subsequent full-history CAS; verify redemption and purchase evidence, inspect unresolved orders; accept attribution only through the human workflow
     python -m lps.runner --as-of YYYY-MM-DD
 [ ] CHECKPOINT: mapped orders are SETTLED and the placeholder folio is the AMC folio
 ```
