@@ -199,6 +199,21 @@ def test_additional_funding_review_and_commit_without_creating_positions(tmp_pat
     assert sum((row.amount for row in result.cascade.additional_investments), D(0)) == D(50)
     assert {row.purpose: row.target_capital for row in result.formation.rows} == {"A": D(125), "B": D(225)}
     assert positions.read_bytes() == original
+    from lts.runner import persist_lts_artifacts, write_transition_manifest
+    artifacts = persist_lts_artifacts(result, as_of=AS_OF, lts_root=data/"lts")
+    with artifacts["additional_investment_plan"].open(newline="") as handle:
+        investments = list(csv.DictReader(handle))
+    assert sum((D(row["investment_amount"]) for row in investments), D(0)) == D(50)
+    assert set(investments[0]) == {"investor", "folio", "isin", "slice", "purpose",
+                                   "pre_rounding_amount", "investment_amount", "rounding_delta"}
+    manifest = json.loads(artifacts["manifest"].read_text())
+    assert D(manifest["portfolio_market_value"]) == D(300)
+    assert D(manifest["additional_capital"]) == D(50)
+    assert D(manifest["target_capital"]) == D(350)
+    pending = write_transition_manifest(lts_manifest_path=artifacts["manifest"],
+        playbook_path=artifacts["execution_playbook"], destination=data/"lps"/"transition_manifest.json")
+    assert json.loads(pending.read_text())["orders"] == []
+    assert positions.read_bytes() == original
 
 
 def test_revoke_extra_funding_requires_release(tmp_path):

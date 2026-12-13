@@ -498,7 +498,7 @@ def test_new_cash_funds_same_gaps_as_redemption_without_inventing_holdings():
 
 def test_cash_never_reuses_folio_that_will_be_shared_after_reslicing():
     positions = [position("Amma", "F1", "X", "10", "10", "A")]
-    target = formation(row("A", "X", "40", "1"), row("B", "X", "100", "1"))
+    target = formation(row("A", "X", "60", "1"), row("B", "X", "80", "1"))
     plan = build_allocation_cascade(positions, target, additional_capital=Decimal("40"))
     assert {s.purpose for s in plan.slices} == {"A", "B"}
     assert all(s.disposition is TransitionDisposition.RETAIN for s in plan.slices)
