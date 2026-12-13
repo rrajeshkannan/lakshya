@@ -204,3 +204,24 @@ def test_trajectory_job_uses_same_manifest_digest_without_position_snapshot(tmp_
     jobs = pipeline._trajectory_job_stage().prepare_jobs([purpose]).jobs
     assert jobs == [(purpose, ["A|A=1.0"])]
     assert not list(output.rglob("*_as_of_*.csv"))
+
+
+
+def test_stale_mission_checkpoint_blocks_trajectory_even_if_trajectory_bytes_match(tmp_path, monkeypatch):
+    output = _configure(tmp_path, monkeypatch)
+    _write_global(output)
+    _write_mission(output)
+    _write_trajectory_checkpoints(output)
+    purpose = pipeline.Purpose(name="Edu_B", horizon_years=4, capital=0.0)
+    pipeline._RUN_MANIFEST["purpose_inputs"]["source_hashes"]["fixture"] = "changed"
+    pipeline._write_manifest()
+    assert pipeline._trajectory_checkpoint_valid(purpose)
+    assert pipeline._trajectory_job_stage().prepare_jobs([purpose]).jobs == []
+
+
+def test_changed_intent_is_not_relabelled_as_prepared_inputs(tmp_path, monkeypatch):
+    import pytest
+    _configure(tmp_path, monkeypatch)
+    pipeline.PURPOSES_PATH.write_text("name,due,desired,monthly_plan\nEdu_B,2031-01-01,6000000,40000\n")
+    with pytest.raises(ValueError, match="Purpose intent changed"):
+        pipeline._purpose_inputs_sha256(AS_OF)
