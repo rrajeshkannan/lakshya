@@ -13,7 +13,7 @@ from core.models import Fund
 
 from .comparator_surface import fund_team_dimensions
 from .frontier_pipeline import team_frontier_from_histories
-from .fund_frontier import fund_dominance_audit_rows, fund_frontier_from_histories
+from .fund_frontier import fund_frontier_from_histories
 
 
 def _team_label(team) -> str:
@@ -51,19 +51,17 @@ def run_team_pipeline(
                 f"FUND_DOMINATED loser={loser.isin} dominator={dominator.isin}"
             )
 
+    audit_rows = [] if fund_audit_path is not None else None
+    audit_kwargs = {"audit_rows": audit_rows} if audit_rows is not None else {}
     surviving_funds = fund_frontier_from_histories(
         admitted_funds,
         fund_histories,
         dimensions=selected_dimensions,
         on_dominated=on_fund_dominated,
+        **audit_kwargs,
     )
 
     if fund_audit_path is not None:
-        audit_rows = fund_dominance_audit_rows(
-            admitted_funds,
-            fund_histories,
-            dimensions=selected_dimensions,
-        )
         audit_path = Path(fund_audit_path)
         audit_path.parent.mkdir(parents=True, exist_ok=True)
         pd.DataFrame(

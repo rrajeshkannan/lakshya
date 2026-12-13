@@ -55,55 +55,34 @@ def fund_comparator_values(
     return fund, values
 
 
+def _audit_rows(loser, loser_values, dominator, dominator_values, dimensions):
+    rows = []
+    for dimension in dimensions:
+        loser_value = loser_values.get(dimension.name)
+        dominator_value = dominator_values.get(dimension.name)
+        if loser_value is None or dominator_value is None:
+            comparison = "missing"
+        elif dimension.direction == "up":
+            comparison = "dominator_ge_loser" if dominator_value >= loser_value else "dominator_lt_loser"
+        else:
+            comparison = "dominator_le_loser" if dominator_value <= loser_value else "dominator_gt_loser"
+        rows.append({
+            "loser": loser.isin, "dominator": dominator.isin,
+            "dimension": dimension.name, "direction": dimension.direction,
+            "loser_value": loser_value, "dominator_value": dominator_value,
+            "comparison": comparison,
+        })
+    return rows
+
+
 def fund_dominance_audit_rows(
     funds: Iterable[Fund],
     fund_histories: Mapping[str, pd.DataFrame],
     dimensions: tuple[Dimension, ...] | None = None,
 ) -> list[dict[str, object]]:
-    """Return explanatory rows for every FUND eliminated by Pareto dominance.
-
-    This is an observability surface only. It recomputes comparator values and
-    never participates in the frontier decision.
-    """
-    selected_dimensions = fund_team_dimensions() if dimensions is None else dimensions
-    candidates = [
-        fund_comparator_values(fund, fund_histories[fund.isin])
-        for fund in funds
-    ]
-    rows: list[dict[str, object]] = []
-    for loser, loser_values in candidates:
-        dominator = next(
-            (
-                other_fund
-                for other_fund, other_values in candidates
-                if other_fund is not loser
-                and dominates(other_values, loser_values, selected_dimensions)
-            ),
-            None,
-        )
-        if dominator is None:
-            continue
-        dominator_values = next(values for fund, values in candidates if fund is dominator)
-        for dimension in selected_dimensions:
-            loser_value = loser_values.get(dimension.name)
-            dominator_value = dominator_values.get(dimension.name)
-            if loser_value is None or dominator_value is None:
-                comparison = "missing"
-            elif dimension.direction == "up":
-                comparison = "dominator_ge_loser" if dominator_value >= loser_value else "dominator_lt_loser"
-            else:
-                comparison = "dominator_le_loser" if dominator_value <= loser_value else "dominator_gt_loser"
-            rows.append(
-                {
-                    "loser": loser.isin,
-                    "dominator": dominator.isin,
-                    "dimension": dimension.name,
-                    "direction": dimension.direction,
-                    "loser_value": loser_value,
-                    "dominator_value": dominator_value,
-                    "comparison": comparison,
-                }
-            )
+    """Standalone audit API; the production gate emits the same rows in one pass."""
+    rows = []
+    fund_frontier_from_histories(funds, fund_histories, dimensions, audit_rows=rows)
     return rows
 
 
@@ -113,41 +92,24 @@ def fund_frontier_from_histories(
     dimensions: tuple[Dimension, ...] | None = None,
     *,
     on_dominated: FundDominanceEvent | None = None,
+    audit_rows: list[dict[str, object]] | None = None,
 ) -> list[Fund]:
-    """Return the weak-Pareto Fund frontier from the supplied histories.
-
-    The optional callback is observability only. It does not participate in
-    the frontier decision and therefore cannot change the mathematical result.
-    """
+    """Compute each Fund surface once; audit is a projection of gate evidence."""
     selected_dimensions = fund_team_dimensions() if dimensions is None else dimensions
-    candidates = [
-        fund_comparator_values(fund, fund_histories[fund.isin])
-        for fund in funds
-    ]
-    candidate_values = [values for _, values in candidates]
-    frontier_values = non_dominated_frontier(candidate_values, selected_dimensions)
+    candidates = [fund_comparator_values(fund, fund_histories[fund.isin]) for fund in funds]
+    frontier_values = non_dominated_frontier([values for _, values in candidates], selected_dimensions)
     frontier_ids = {id(values) for values in frontier_values}
-
-    if on_dominated is not None:
-        for fund, values in candidates:
-            if id(values) in frontier_ids:
+    if on_dominated is not None or audit_rows is not None:
+        for loser, loser_values in candidates:
+            if id(loser_values) in frontier_ids:
                 continue
-            dominator = next(
-                (
-                    other_fund
-                    for other_fund, other_values in candidates
-                    if other_fund is not fund
-                    and dominates(other_values, values, selected_dimensions)
-                ),
-                None,
-            )
-            if dominator is None:
-                raise AssertionError(
-                    f"FUND frontier inconsistency: non-frontier fund has no dominator: {fund.isin}"
-                )
-            on_dominated(fund, dominator)
-
-    return [
-        next(fund for fund, values in candidates if values is frontier_values_item)
-        for frontier_values_item in frontier_values
-    ]
+            witness = next(((fund, values) for fund, values in candidates
+                            if fund is not loser and dominates(values, loser_values, selected_dimensions)), None)
+            if witness is None:
+                raise AssertionError(f"FUND frontier inconsistency: non-frontier fund has no dominator: {loser.isin}")
+            dominator, dominator_values = witness
+            if on_dominated is not None:
+                on_dominated(loser, dominator)
+            if audit_rows is not None:
+                audit_rows.extend(_audit_rows(loser, loser_values, dominator, dominator_values, selected_dimensions))
+    return [fund for fund, values in candidates if id(values) in frontier_ids]

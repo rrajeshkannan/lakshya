@@ -18,6 +18,7 @@ from pathlib import Path
 
 from core.hashing import sha256_file
 from .position_persistence import read_positions
+from .positions import validate_physical_book
 from .transaction_persistence import read_transactions
 from .transactions import Transaction
 
@@ -120,24 +121,6 @@ def _is_purchase(t):
     # SIP, dividend reinvestment and switches are not assumed to be a
     # cash reinvestment of this order.
     return t.event_type.strip() == "Purchase" and t.units is not None and t.units > 0
-
-
-def _validate_book(positions_path, transactions):
-    positions = read_positions(positions_path)
-    if len({p.id.key for p in positions}) != len(positions):
-        raise ValueError("Duplicate established Position identity.")
-    actual, observed = defaultdict(Decimal), defaultdict(Decimal)
-    for p in positions:
-        if not p.units.is_finite() or p.units < 0:
-            raise ValueError("Invalid established units.")
-        actual[(p.id.investor, p.id.folio, p.id.isin)] += p.units
-    for t in transactions:
-        if t.units is not None:
-            if not t.units.is_finite():
-                raise ValueError("Invalid observed Transaction units.")
-            observed[(t.investor, t.folio, t.isin)] += t.units
-    if {k: v for k, v in actual.items() if v} != {k: v for k, v in observed.items() if v}:
-        raise ValueError("Position units disagree with the CAS Transaction ledger; resolve import first.")
 
 
 def _valid_target_folio(order, folio):
@@ -348,7 +331,8 @@ def reconcile(
     if len(by_order) != len(orders):
         raise ValueError("Duplicate transition order ID.")
     transactions = read_transactions(transactions_path)
-    _validate_book(positions_path, transactions)
+    validate_physical_book(read_positions(positions_path), transactions,
+                           mismatch_message="Position units disagree with the CAS Transaction ledger; resolve import first.")
     if observation_as_of is not None and any(t.units and t.transaction_date > observation_as_of for t in transactions):
         raise ValueError("Transaction evidence extends beyond the observation date.")
     by_evidence = defaultdict(list)

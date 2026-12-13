@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 from lps.positions import Position
-from lps.purpose_capital import complete_purpose_capital, exact_purpose_capital_from_positions
+from lps.purpose_capital import aggregate_purpose_capital, complete_purpose_capital, exact_purpose_capital_from_positions
 from lts.models import FormationIntentRow, TargetFormation
 from lts.purpose_allocation import validate_purpose_target_allocation
 
@@ -39,28 +39,8 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
-def _purpose_capital_from_positions(
-    positions: Sequence[Position],
-) -> dict[str, Decimal]:
-    result: dict[str, Decimal] = {}
-    for position in positions:
-        purpose = (position.purpose or "").strip()
-        if not purpose:
-            continue
-        if position.market_value is None:
-            raise ValueError(
-                f"Position assigned to Purpose {purpose!r} has no market value: "
-                f"{position.id.investor}/{position.id.folio}/{position.id.isin}"
-            )
-        value = position.market_value
-        if not value.is_finite() or value < 0:
-            raise ValueError(f"Invalid market value for Position: {position.id}")
-        result[purpose] = result.get(purpose, Decimal("0")) + value
-    return result
-
-
-def _purpose_capital(positions_path: Path) -> dict[str, Decimal]:
-    return exact_purpose_capital_from_positions(positions_path)
+# Keep the existing runner import working until its public consumer migration.
+_purpose_capital_from_positions = aggregate_purpose_capital
 
 
 def _purpose_state(purposes_path: Path) -> dict[str, dict[str, str]]:
@@ -137,7 +117,7 @@ def build_formation_intent(
     capital = (
         _purpose_capital_from_positions(current_positions)
         if current_positions is not None
-        else _purpose_capital(positions_path)
+        else exact_purpose_capital_from_positions(positions_path)
     )
     capital = complete_purpose_capital(capital, purposes)
     if reviewed_capital is not None:
