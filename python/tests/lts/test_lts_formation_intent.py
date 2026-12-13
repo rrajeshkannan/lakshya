@@ -71,7 +71,7 @@ def test_formation_intent_preserves_purpose_level_mapping(tmp_path):
     assert [row.isin for row in formation.rows] == ["AAA", "BBB", "AAA", "BBB"]
 
 
-def test_missing_purpose_capital_is_not_invented(tmp_path):
+def test_zero_position_purpose_has_zero_capital(tmp_path):
     purposes, positions, summaries = write_files(tmp_path)
     purposes.write_text(
         "name,due,desired,monthly_plan\n"
@@ -88,12 +88,12 @@ def test_missing_purpose_capital_is_not_invented(tmp_path):
         encoding="utf-8",
     )
 
-    with pytest.raises(ValueError, match="no valued Position capital"):
-        build_formation_intent(
-            purposes_path=purposes,
-            positions_path=positions,
-            purpose_summaries_path=summaries,
-        )
+    formation = build_formation_intent(
+        purposes_path=purposes,
+        positions_path=positions,
+        purpose_summaries_path=summaries,
+    )
+    assert next(row for row in formation.rows if row.purpose == "Home").target_capital == 0
 
 
 def test_purpose_and_final_must_match(tmp_path):

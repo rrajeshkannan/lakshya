@@ -1099,8 +1099,6 @@ def build_allocation_cascade(
         existing_positions if existing_positions is not None else positions
     )
     holdings = _aggregate_holdings(positions)
-    if not holdings:
-        raise ValueError("Allocation cascade requires at least one holding.")
 
     purpose_capital: dict[str, Decimal] = {}
     for row in formation.rows:

@@ -10,7 +10,7 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-from lps.purpose_capital import exact_purpose_capital_from_positions
+from lps.purpose_capital import complete_purpose_capital, exact_purpose_capital_from_positions
 
 
 INTENT_FIELDS = {"name", "due", "desired", "monthly_plan"}
@@ -24,14 +24,15 @@ def load_intent_rows(source: Path, positions_path: Path) -> dict[str, dict[str, 
     if set(rows[0]) != INTENT_FIELDS:
         raise ValueError(f"Purpose source contains non-intent columns: {source}")
 
-    capital = exact_purpose_capital_from_positions(positions_path)
+    capital = complete_purpose_capital(
+        exact_purpose_capital_from_positions(positions_path),
+        (row['name'].strip() for row in rows),
+    )
     result: dict[str, dict[str, str]] = {}
     for row in rows:
         name = row["name"].strip()
         if not name or name in result:
             raise ValueError(f"Blank or duplicate Purpose: {name!r}")
-        if name not in capital:
-            raise ValueError(f"LPS has no valued Position capital for Purpose: {name}")
         result[name] = {
             "name": name,
             "due": row["due"].strip(),

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 from lps.positions import Position
+from lps.purpose_capital import complete_purpose_capital, exact_purpose_capital_from_positions
 from lts.models import FormationIntentRow, TargetFormation
 from lts.purpose_allocation import validate_purpose_target_allocation
 
@@ -59,27 +60,7 @@ def _purpose_capital_from_positions(
 
 
 def _purpose_capital(positions_path: Path) -> dict[str, Decimal]:
-    rows = _read_csv(positions_path)
-    fields = set(rows[0]) if rows else set()
-    if not rows or not POSITION_FIELDS <= fields <= POSITION_FIELDS | {"slice"}:
-        raise ValueError(f"Positions file has an unexpected column layout: {positions_path}")
-
-    result: dict[str, Decimal] = {}
-    for row in rows:
-        purpose = row["purpose"].strip()
-        if not purpose:
-            continue
-        raw = row["market_value"].strip()
-        if not raw:
-            raise ValueError(
-                f"Position assigned to Purpose {purpose!r} has no market value: "
-                f"{row['investor']}/{row['folio']}/{row['isin']}"
-            )
-        value = Decimal(raw)
-        if not value.is_finite() or value < 0:
-            raise ValueError(f"Invalid market value for Position: {row}")
-        result[purpose] = result.get(purpose, Decimal("0")) + value
-    return result
+    return exact_purpose_capital_from_positions(positions_path)
 
 
 def _purpose_state(purposes_path: Path) -> dict[str, dict[str, str]]:
@@ -158,8 +139,9 @@ def build_formation_intent(
         if current_positions is not None
         else _purpose_capital(positions_path)
     )
+    capital = complete_purpose_capital(capital, purposes)
     if reviewed_capital is not None:
-        if set(reviewed_capital) != set(purposes) or set(capital) != set(purposes):
+        if set(reviewed_capital) != set(purposes):
             raise ValueError("Reviewed, CURRENT and intent Purpose coverage differs.")
         if sum(reviewed_capital.values(), Decimal("0")) != sum(capital.values(), Decimal("0")) + additional_capital:
             raise ValueError("Reviewed TARGET does not conserve CURRENT capital plus additional funding.")
@@ -175,8 +157,6 @@ def build_formation_intent(
 
     rows: list[FormationIntentRow] = []
     for purpose in sorted(purposes):
-        if purpose not in capital:
-            raise ValueError(f"LPS has no valued Position capital for Purpose: {purpose}")
         for isin, weight in sorted(_weights_from_identity(winners[purpose]).items()):
             rows.append(
                 FormationIntentRow(

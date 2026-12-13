@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 from decimal import Decimal
 from pathlib import Path
+from typing import Iterable, Mapping
 
 
 REQUIRED_POSITION_FIELDS = {
@@ -35,6 +36,11 @@ def exact_purpose_capital_from_positions(path: Path) -> dict[str, Decimal]:
 
         result: dict[str, Decimal] = {}
         for row in reader:
+            units = Decimal(row["units"])
+            if not units.is_finite() or units < 0:
+                raise ValueError("Invalid Position units in capital evidence.")
+            if units == 0:
+                continue
             purpose = row["purpose"].strip()
             market_value = row["market_value"].strip()
             if not purpose:
@@ -57,4 +63,24 @@ def purpose_capital_from_positions(path: Path) -> dict[str, float]:
     return {purpose: float(value) for purpose, value in exact_purpose_capital_from_positions(path).items()}
 
 
-__all__ = ["purpose_capital_from_positions", "exact_purpose_capital_from_positions"]
+def complete_purpose_capital(
+    observed: Mapping[str, Decimal], purpose_names: Iterable[str]
+) -> dict[str, Decimal]:
+    """Project sparse observed capital onto declared active Purpose identities.
+
+    Only the absence of a Position is zero. Invalid observed amounts are not
+    defaulted, and orphaned active allocations must be resolved explicitly.
+    """
+    names = set(purpose_names)
+    if not names or "" in names:
+        raise ValueError("Declared Purpose coverage must be nonempty.")
+    extra = set(observed) - names
+    if extra:
+        raise ValueError(f"Observed capital belongs to undeclared Purposes: {sorted(extra)}")
+    for name, value in observed.items():
+        if not value.is_finite() or value < 0:
+            raise ValueError(f"Invalid observed capital for Purpose: {name}")
+    return {name: observed.get(name, Decimal("0")) for name in sorted(names)}
+
+
+__all__ = ["purpose_capital_from_positions", "exact_purpose_capital_from_positions", "complete_purpose_capital"]

@@ -7,7 +7,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from lfs.layout import purpose_intent_path
-from lps.purpose_capital import purpose_capital_from_positions
+from lps.purpose_capital import complete_purpose_capital, exact_purpose_capital_from_positions
 
 from .models import Purpose
 
@@ -59,7 +59,10 @@ def load_purposes(
             f"Purpose source contains non-intent columns: {sorted(unexpected)}"
         )
 
-    capital_by_purpose = purpose_capital_from_positions(positions_path)
+    capital_by_purpose = complete_purpose_capital(
+        exact_purpose_capital_from_positions(positions_path),
+        (row['name'].strip() for row in rows),
+    )
     purposes: list[Purpose] = []
     seen: set[str] = set()
     for row in rows:
@@ -67,8 +70,6 @@ def load_purposes(
         if not name or name in seen:
             raise ValueError(f"Blank or duplicate Purpose: {name!r}")
         seen.add(name)
-        if name not in capital_by_purpose:
-            raise ValueError(f"LPS has no valued Position capital for Purpose: {name}")
 
         due_raw = row["due"].strip()
         due = None
@@ -92,7 +93,7 @@ def load_purposes(
             Purpose(
                 name=name,
                 due=due,
-                capital=capital_by_purpose[name],
+                capital=float(capital_by_purpose[name]),
                 desired_target=desired,
                 monthly_contribution=monthly,
                 horizon_years=horizon if due is not None else None,

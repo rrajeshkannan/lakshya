@@ -158,7 +158,7 @@ The baseline CI recorded 409 passing tests on 2026-10-01. Tests establish observ
 | MAT-003 | Owner-approved singleton correction; separately examine one-spoke and multi-candidate zero-variance cases |
 | FUN-001 | Implemented durable reviewed-capital handoff; see regression tests and release validation |
 | FUN-002 | Historical reconstruction currently carries present attribution and reconstructs primary physical holdings; examine multi-slice semantics |
-| FUN-003 | Domain permits zero-position Purpose; loaders require capital evidence |
+| FUN-003 | Zero-Position Purpose: sparse observed capital projected onto active intent, zero only for absent holdings; under review in increment 05a |
 | FUN-004 | Review replacement of an outstanding transition manifest and replay/reconciliation boundaries |
 | ENG-001 | Preserve resilience-led decomposition; assess dependency wiring and extend decomposition selectively |
 | ENG-002 | Review repeated Purpose-capital aggregation |
@@ -191,7 +191,8 @@ These decisions extend the rationale without claiming the planned features are i
 - [x] 02 — Reviewer experience, immutable turns, comparisons and annual operator runbook (PR #10).
 - [x] 03 — Reviewed existing-capital handoff (PR #9 merged).
 - [x] 04 — Additional resource introduction and accounting (PR #11 merged).
-- [ ] 05 — New lump-sum investment line items with prospective folio identities.
+- [x] 05 — New lump-sum investment line items with prospective folio identities (PR #12 merged).
+- [ ] 05a — FUN-003 zero-Position Purpose (brought forward before SIP planning).
 - [ ] 06 — Monthly SIP line items with Purpose-dedicated folios and 50:50 Investor funding.
 - [ ] 07 — Retained Slice attribution promotion.
 - [ ] 08 — Preserve accepted Slices through routine CAS imports.
@@ -209,3 +210,11 @@ The existing pools accept revised cumulative commitments through optional turn f
 ### Increment 05 — prospective lump-sum investment plan
 
 Use the existing cascade against the full reviewed TARGET. Place real chosen and locked holdings first; allocate the remaining gaps once, then apportion their funding proportionally between redemption proceeds and additional money. No synthetic holdings or units enter the cascade. The separate prospective amount-based plan is 50:50 per economic line between Amma and Appanna, reconciled in paise with a possible one-paisa difference in the family split. Reuse a dedicated current folio only when the target allocation remains compatible; otherwise use the established prospective folio marker. Exact planning value and execution rounding are separately visible. Existing slices conserve physical supply; exact combined allocations conserve CURRENT plus the new commitment. The new plan remains outside the LPS redemption manifest until actual-purchase reconciliation is implemented. Monthly SIP planning is the next independent increment.
+
+### Increment 05a — zero-Position Purpose
+
+A declared active Purpose need not own an observed Position. At the consumer boundary complete the sparse observed capital map with zero for absent Purpose names, and reject extra observed Purpose names so closure cannot silently discard wealth. Inactive zero-unit evidence contributes nothing; invalid active attributed valuation remains an error. FINAL qualification is unchanged. A positive target without capital or SIP has no finite required return and must be funded before formation. LTS can plan a zero-capital Purpose and an empty observed book without synthetic units. The formation universe still needs valid analytical evidence.
+
+### AD-016 — Purpose fulfilment and closure (owner-confirmed; future work)
+
+A fulfilled Purpose can be closed by the human. Actual consumption is established from external evidence; remaining physical wealth and historical Transactions are preserved. Release the residual capital (and any freed monthly commitment, if applicable) to the existing common pool, distribute to active Purposes through human review, and use Retirement as the final human-designated absorbing Purpose when no other Purpose needs the surplus. Do not silently discard existing allocations on intent deletion. Preserve accepted historical attribution. Investigate closure with increment 07–10 lifecycle and reconciliation; no automatic closure or priority algorithm in 05a.
