@@ -49,6 +49,7 @@ def run(as_of: date) -> None:
         transactions_path=DEFAULT_TRANSACTIONS_PATH,
         positions_path=DEFAULT_POSITIONS_PATH,
         settlement_mapping_path=SETTLEMENT_MAPPING_PATH,
+        allow_legacy_settlement=False,
     )
     positions = read_positions(DEFAULT_POSITIONS_PATH)
     holdings, active_slices = _ledger_counts(positions)

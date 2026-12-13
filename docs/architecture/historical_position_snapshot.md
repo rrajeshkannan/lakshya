@@ -1,78 +1,31 @@
-# LFS Historical Position Snapshot
+# LPS Purpose-capital projection for annual review
 
-## Purpose
+## Contract (supersedes the former LFS Position snapshot)
 
-LFS formation is evaluated at one explicit `formation_as_of` boundary.  The
-financial Position state consumed by Purpose-capital formation must represent
-that same boundary rather than the latest persisted Position valuation.
-
-## Contract
+LPS owns current established Positions, accepted Slices, Transactions and NAV evidence. LFS uses the analytical observation date T for NAV statistics and Purpose horizon. For the normal annual exercise, the current LPS book must also be valued at T; this prevents inconsistent capital between LFS and LTS.
 
 ```text
-formation_as_of = T
-        |
-        +-- Transactions with transaction_date <= T
-        |       -> net units by Investor + Folio + ISIN
-        |
-        +-- LPS NAV evidence
-        |       -> latest recorded NAV on or before T
-        |
-        +-- accepted Position Purpose attribution
-        |
-        v
-Positions_AsOf(T)
-        |
-        v
-Purpose.capital
-        |
-        v
-MISSION Achievability
+Latest established LPS Positions (accepted attribution)
+              |
+              v
+Validate current units against Transactions and NAV/value at T
+              |
+              v
+Aggregate already-valued capital by Purpose
+              |
+              v
+LFS MISSION Achievability + human intent
 ```
 
-The historical adapter is an LFS input-formation concern. It does not teach
-MISSION or Achievability how to value Positions.
+The existing LPS capital aggregator is date-agnostic. The read-only `observe_purpose_capital` wrapper validates the current book's balances, confirms that the persisted NAV and values equal the applicable NAV and values at T, then calls the existing aggregator. It refuses later unit-bearing Transactions or stale valuation rather than building a second book. Run the normal LPS valuation step first. No historical unit reconstruction, historical Purpose attribution, or effective-dated replay is required. Latest accepted attribution always applies. The date check concerns physical/valuation consistency, not attribution history.
 
-## Persistence and resume
+## Checkpoints
 
-The single LFS runner forms the historical Position snapshot once at the input
-boundary and persists it under `output/` as:
+LFS consumes the capital projection in memory. Its existing `data/lfs/manifest.json` records the stable `purpose_inputs` section: contract version, review date, Purpose-intent hash, exact observed capital by Purpose (decimal strings; absent declared Purposes are zero), and LPS Position, Transaction and NAV evidence hashes. MISSION and trajectory preparation use the same deterministic digest of this section. Run IDs, timestamps and status updates do not affect the digest. A restart recomputes the cheap projection; changed inputs invalidate MISSION without invalidating independent GLOBAL evidence. A stale `--resume-from mission` requires `--resume-from global`; FINAL checks the MISSION checkpoint. Neither `positions_as_of_<date>.csv` nor `purpose_capital_as_of_<date>.csv` is generated or consumed. FINAL uses the same prepared Purpose inputs. FUND/TEAM/COMPOSITION/GLOBAL remain independent of existing holdings. LTS receives the full current Position book directly from LPS.
 
-```text
-positions_as_of_<YYYY-MM-DD>.csv
-positions_as_of_<YYYY-MM-DD>.csv.complete.json
-```
+Historical analytical NAV cutoffs are not historical portfolio backtests. A full annual formation/transition exercise uses a common current observation boundary. An arbitrary older NAV cutoff with newer physical Transactions is not a valid current review boundary. Existing historical artifacts can be retained for audit; no authoritative LPS data is removed.
 
-The completion marker binds the snapshot to its `as_of` date, output bytes,
-and source-input hashes. A subsequent run can load the validated snapshot
-instead of rebuilding it.
-
-MISSION checkpoints additionally bind their completion markers to a hash of:
-
-- `purposes.csv` intent; and
-- the validated `Positions_AsOf(T)` snapshot.
-
-Consequently, `resume_from="mission"` continues to reuse valid expensive
-upstream evidence while recomputing MISSION when Purpose inputs have changed.
-Trajectory checkpoints continue to depend on the resulting MISSION checkpoint.
-
-## Attribution limitation
-
-The current LPS Position state contains accepted Purpose attribution, but does
-not yet persist effective-dated attribution history. The adapter therefore
-carries the accepted attribution from the current Position state when forming
-`Positions_AsOf(T)`. It does not invent historical attribution events. A future
-LPS attribution-history contract can replace this input without changing the
-MISSION Purpose model.
-
-## Non-goals
-
-- No persistent date/provenance fields are added to `Purpose` merely because
-  `capital` is derived.
-- `purposes.csv` remains intent-only.
-- Achievability does not value Positions.
-- Purpose Staging remains a separate current/review workflow.
-- LFS does not acquire an independent valuation date separate from its
-  formation boundary.
+The dated appendix below is historical implementation evidence, not the current contract.
 
 ---
 

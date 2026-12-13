@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import tempfile
+from shutil import rmtree
 from datetime import date
 from pathlib import Path
 
 from .adapter import adapt_cas
 from .validation import validate_parse_warnings, validate_scheme_unit_balances
+from .slice_preservation import preserve_investor_slices
 from lps.position_persistence import read_positions, write_positions
-from lps.positions import Position, reconstruct_positions
 from lps.transaction_persistence import read_transactions, write_transactions
 from lps.transactions import Transaction
 
@@ -39,26 +41,33 @@ def _replace_investor_transactions(
     return retained + incoming
 
 
-def _replace_investor_positions(
-    existing: list[Position], investor: str, incoming: list[Position]
-) -> list[Position]:
-    existing_by_id = {
-        position.id: position
-        for position in existing
-        if position.id.investor == investor
-    }
-    retained = [position for position in existing if position.id.investor != investor]
-    rebuilt = [
-        Position(
-            id=position.id,
-            units=position.units,
-            purpose=existing_by_id.get(position.id).purpose
-            if position.id in existing_by_id
-            else None,
-        )
-        for position in incoming
-    ]
-    return retained + rebuilt
+def persist_investor_observation(
+    investor: str, incoming: list[Transaction], *,
+    transactions_path: Path, positions_path: Path,
+) -> tuple[int, list[tuple[str, str, str]]]:
+    """Validate the complete replacement before writing either factual file.
+
+    The two replacements are individually atomic. Exclusive operator access
+    and a private backup are required; pair-wide crash recovery is not yet
+    guaranteed.
+    """
+    existing_transactions = read_transactions(transactions_path) if transactions_path.exists() else []
+    existing_positions = read_positions(positions_path) if positions_path.exists() else []
+    family_positions, unassigned = preserve_investor_slices(
+        existing_positions, investor, existing_transactions, incoming,
+    )
+    family_transactions = _replace_investor_transactions(existing_transactions, investor, incoming)
+    transactions_path.parent.mkdir(parents=True, exist_ok=True)
+    positions_path.parent.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=".cas-", dir=transactions_path.parent))
+    try:
+        write_transactions(work / "transactions.csv", family_transactions)
+        write_positions(work / "positions.csv", family_positions)
+        (work / "transactions.csv").replace(transactions_path)
+        (work / "positions.csv").replace(positions_path)
+    finally:
+        rmtree(work)
+    return sum(p.id.investor == investor and p.units != 0 for p in family_positions), unassigned
 
 
 def run(
@@ -83,34 +92,19 @@ def run(
     ledger_investor = investor or str(data.investor_info.name).strip()
     print(f"Adapted {len(transactions)} transaction(s) for {ledger_investor}.")
 
-    existing_transactions = (
-        read_transactions(TRANSACTIONS_PATH)
-        if TRANSACTIONS_PATH.exists()
-        else []
+    if valuation_as_of_date is not None and any(
+        transaction.transaction_date > valuation_as_of_date for transaction in transactions
+    ):
+        raise ValueError("CAS contains transactions after the declared observation boundary.")
+    active_count, unassigned = persist_investor_observation(
+        ledger_investor, transactions, transactions_path=TRANSACTIONS_PATH,
+        positions_path=POSITIONS_PATH,
     )
-    family_transactions = _replace_investor_transactions(
-        existing_transactions,
-        ledger_investor,
-        transactions,
-    )
-    write_transactions(TRANSACTIONS_PATH, family_transactions)
     print(f"Persisted Transactions: {TRANSACTIONS_PATH.relative_to(PROJECT_ROOT)}")
-
-    positions = reconstruct_positions(transactions)
-    existing_positions = read_positions(POSITIONS_PATH) if POSITIONS_PATH.exists() else []
-    family_positions = _replace_investor_positions(
-        existing_positions,
-        ledger_investor,
-        positions,
-    )
-
-    write_positions(POSITIONS_PATH, family_positions)
-
-    active_positions = [position for position in positions if position.units != 0]
-
-    print(f"Reconstructed {len(positions)} Position(s) for {ledger_investor}.")
-    print(f"Active Position(s): {len(active_positions)}")
+    print(f"Active accepted/observed slices: {active_count}")
     print(f"Persisted Positions: {POSITIONS_PATH.relative_to(PROJECT_ROOT)}")
+    for key in unassigned:
+        print("Human attribution required for observed holding: " + "|".join(key))
     if valuation_as_of_date is not None:
         print(
             f"Statement as of {valuation_as_of_date.isoformat()} recorded as unit balances. "

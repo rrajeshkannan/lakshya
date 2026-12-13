@@ -39,12 +39,9 @@ from lfs.layout import (
     global_survivors_path,
     lfs_manifest_path,
     pipeline_log_path,
-    positions_as_of_path,
     purpose_intent_path,
 )
-from lps.position_persistence import read_positions
-from lps.transaction_persistence import read_transactions
-from .historical_positions import build_positions_as_of
+from lps.purpose_capital import observe_purpose_capital
 from .pipeline_inputs import load_fund_histories
 from lfs.mission.team_analysis.composition import Composition, composition_identity
 from lfs.mission.team_analysis.composition_fingerprint import CompositionFingerprint
@@ -167,107 +164,47 @@ def _input_hash(path: Path) -> str:
     return sha256_file(path)
 
 
-def _positions_as_of_path(as_of: str) -> Path:
-    return positions_as_of_path(OUTPUT_DIR, as_of)
-
-
-def _positions_as_of_inputs(
-    *,
-    transactions,
-    as_of: date,
-) -> dict[str, str]:
-    """Return provenance for the historical Position snapshot.
-
-    NAV evidence is append-only, so a fixed historical boundary continues to
-    resolve to the same recorded observations when newer NAV observations are
-    added.  The transaction and accepted-current-attribution files therefore
-    form the durable source inputs for the snapshot checkpoint.
-    """
-    historical_isins = sorted(
-        {
-            transaction.isin
-            for transaction in transactions
-            if transaction.transaction_date <= as_of and transaction.units is not None
-        }
+def _prepare_purpose_inputs(formation_as_of: date) -> tuple[list[Purpose], dict]:
+    """Consume the LPS projection in memory; freeze only run provenance."""
+    intent_hash = _input_hash(PURPOSES_PATH)
+    observation = observe_purpose_capital(
+        formation_as_of, positions_path=CURRENT_POSITIONS_PATH,
+        transactions_path=TRANSACTIONS_PATH, nav_dir=NAV_DIR,
     )
-    nav_fingerprint = sha256(
-        "\n".join(
-            f"{isin}:{_input_hash(NAV_DIR / f'{isin}.json')}"
-            for isin in historical_isins
-            if (NAV_DIR / f"{isin}.json").is_file()
-        ).encode("utf-8")
-    ).hexdigest()
-    return {
-        "transactions_sha256": _input_hash(TRANSACTIONS_PATH),
-        "current_positions_sha256": _input_hash(CURRENT_POSITIONS_PATH),
-        "nav_inputs_sha256": nav_fingerprint,
+    purposes = load_purposes(
+        formation_as_of, purposes_path=PURPOSES_PATH,
+        observed_capital=observation.capital,
+    )
+    if _input_hash(PURPOSES_PATH) != intent_hash:
+        raise ValueError("Purpose intent changed during input preparation.")
+    provenance = {
+        "contract_version": 3,
+        "as_of": formation_as_of.isoformat(),
+        "purpose_intent_sha256": intent_hash,
+        "capital_by_purpose": {
+            name: str(value) for name, value in sorted(observation.capital.items())
+        },
+        "source_hashes": dict(sorted(observation.source_hashes.items())),
     }
-
-
-def _position_rows(positions) -> list[dict[str, str]]:
-    return [
-        {
-            "investor": position.id.investor,
-            "folio": position.id.folio,
-            "isin": position.id.isin,
-            "units": str(position.units),
-            "nav": "" if position.nav is None else str(position.nav),
-            "market_value": "" if position.market_value is None else str(position.market_value),
-            "purpose": "" if position.purpose is None else position.purpose,
-        }
-        for position in positions
-    ]
-
-
-def _load_positions_as_of(formation_as_of: date) -> tuple[list, Path]:
-    """Load or durably form the Position state applicable at ``formation_as_of``."""
-    snapshot_path = _positions_as_of_path(formation_as_of.isoformat())
-    transactions = read_transactions(TRANSACTIONS_PATH)
-    inputs = _positions_as_of_inputs(transactions=transactions, as_of=formation_as_of)
-
-    if is_valid_csv_checkpoint(
-        snapshot_path,
-        stage="lfs_positions_as_of",
-        as_of=formation_as_of.isoformat(),
-        inputs=inputs,
-    ):
-        positions = read_positions(snapshot_path)
-        _detail(
-            f"POSITIONS_AS_OF_REUSED as_of={formation_as_of} "
-            f"path={snapshot_path.relative_to(PROJECT_ROOT)} rows={len(positions)}"
-        )
-        return positions, snapshot_path
-
-    current_positions = read_positions(CURRENT_POSITIONS_PATH)
-    positions = build_positions_as_of(
-        transactions,
-        current_positions,
-        formation_as_of=formation_as_of,
-        nav_dir=NAV_DIR,
-    )
-    _write_rows(
-        snapshot_path,
-        _position_rows(positions),
-        stage="lfs_positions_as_of",
-        inputs=inputs,
-        as_of=formation_as_of.isoformat(),
-    )
-    _detail(
-        f"POSITIONS_AS_OF_FORMED as_of={formation_as_of} "
-        f"path={snapshot_path.relative_to(PROJECT_ROOT)} rows={len(positions)}"
-    )
-    return positions, snapshot_path
+    return purposes, provenance
 
 
 def _purpose_inputs_sha256(as_of: str) -> str:
-    """Hash the exact durable inputs from which MISSION Purpose objects arise."""
-    snapshot_path = _positions_as_of_path(as_of)
-    if not snapshot_path.is_file():
-        raise FileNotFoundError(f"Historical Position snapshot is missing: {snapshot_path}")
-    material = (
-        f"purposes:{_input_hash(PURPOSES_PATH)}\n"
-        f"positions_as_of:{_input_hash(snapshot_path)}"
-    )
+    """Read the frozen input contract from the existing atomic run manifest.
+
+    Spawned workers must not rely on the parent's in-memory run globals.
+    Hash only the stable input section, never run IDs, timestamps or status.
+    """
+    if not MANIFEST_PATH.is_file():
+        raise FileNotFoundError("LFS manifest is missing; prepare Purpose inputs first.")
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    inputs = manifest.get("purpose_inputs")
+    if (manifest.get("as_of") != as_of or not isinstance(inputs, dict)
+            or inputs.get("as_of") != as_of or inputs.get("contract_version") != 3):
+        raise ValueError("LFS manifest lacks matching Purpose input provenance.")
+    if inputs.get("purpose_intent_sha256") != _input_hash(PURPOSES_PATH):
+        raise ValueError("Purpose intent changed after input preparation.")
+    material = json.dumps(inputs, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return sha256(material.encode("utf-8")).hexdigest()
 
 
@@ -505,6 +442,7 @@ def _trajectory_job_stage() -> TrajectoryJobStage:
         sha256=_sha256,
         mission_checkpoint_valid=_mission_checkpoint_valid,
         trajectory_checkpoint_valid=_trajectory_checkpoint_valid,
+        purpose_inputs_sha256=_purpose_inputs_sha256,
         load_csv_checkpoint=load_csv_checkpoint,
         log=_log,
         detail=_detail,
@@ -594,7 +532,7 @@ def run(
     resume_from: str | None = None,
     workers: int | None = None,
     purpose_names: list[str] | None = None,
-) -> None:
+) -> list[Purpose]:
     global _RUN_MANIFEST
     valuation_date = pd.Timestamp(as_of)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -622,15 +560,8 @@ def run(
         log=_log,
         detail=_detail,
     )
-    _, positions_as_of_path = _load_positions_as_of(valuation_date.date())
-    purposes = load_purposes(
-        valuation_date.date(),
-        positions_path=positions_as_of_path,
-    )
-    _RUN_MANIFEST["positions_as_of"] = {
-        "path": str(positions_as_of_path.relative_to(PROJECT_ROOT)),
-        "sha256": _input_hash(positions_as_of_path),
-    }
+    purposes, provenance = _prepare_purpose_inputs(valuation_date.date())
+    _RUN_MANIFEST["purpose_inputs"] = provenance
     _write_manifest()
     if purpose_names is not None:
         requested = set(purpose_names)
@@ -644,6 +575,8 @@ def run(
     funds_by_isin = {fund.isin: fund for fund in funds}
     _detail(f"INPUTS_READY funds={len(funds)} purposes={len(purposes)}")
 
+    if resume_from == "mission" and any(not _mission_checkpoint_valid(purpose) for purpose in purposes):
+        raise ValueError("MISSION checkpoints are stale or absent; resume from global to recompute MISSION.")
     if resume_from is not None:
         if _resume_stage().run(
             resume_from=resume_from,
@@ -651,7 +584,7 @@ def run(
             funds_by_isin=funds_by_isin,
             workers=workers,
         ):
-            return
+            return purposes
 
     _full_run_stage().run(
         funds=funds,
@@ -660,4 +593,4 @@ def run(
         funds_by_isin=funds_by_isin,
         workers=workers,
     )
-
+    return purposes

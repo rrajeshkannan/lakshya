@@ -57,10 +57,6 @@ def final_evidence_prefix(output_root: Path, purpose: str) -> Path:
     return goals_dir(output_root, purpose) / f"final_{purpose}"
 
 
-def positions_as_of_path(output_root: Path, as_of: str) -> Path:
-    return audits_dir(output_root) / f"positions_as_of_{as_of}.csv"
-
-
 def fund_frontier_audit_path(output_root: Path, as_of: str) -> Path:
     return audits_dir(output_root) / f"fund_frontier_audit_{as_of}.csv"
 

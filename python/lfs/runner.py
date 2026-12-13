@@ -24,8 +24,10 @@ from lfs.layout import (
     lfs_manifest_path,
     mission_survivors_path,
 )
-from lfs.mission.purpose_loader import load_purposes
-from lfs.mission.resilient_pipeline import run as run_mission
+from lfs.mission.resilient_pipeline import run as run_mission, _prepare_purpose_inputs, _purpose_inputs_sha256
+from lfs.mission.mission_stage import MissionCheckpointDeps, MissionStage
+from lfs.mission.durable_stage_output import is_valid_csv_checkpoint
+from lfs.mission.models import Purpose
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_DIR = PROJECT_ROOT / "output"
@@ -78,9 +80,16 @@ def run_final_stage(
     bootstrap_resamples: int = DEFAULT_BOOTSTRAP_RESAMPLES,
     bootstrap_seed: int = DEFAULT_BOOTSTRAP_SEED,
     reuse_valid: bool = True,
+    configured_purposes: list[Purpose] | None = None,
 ) -> None:
     """Consume persisted MISSION survivors and execute/reuse FINAL outputs."""
-    purposes = load_purposes(pd.Timestamp(as_of).date())
+    if configured_purposes is None:
+        purposes, provenance = _prepare_purpose_inputs(pd.Timestamp(as_of).date())
+        manifest = json.loads(lfs_manifest_path(LFS_DATA_DIR.parent).read_text(encoding="utf-8"))
+        if manifest.get("purpose_inputs") != provenance:
+            raise ValueError("Prepared Purpose inputs changed; rerun MISSION before FINAL.")
+    else:
+        purposes = configured_purposes
     if purpose_names is not None:
         requested = set(purpose_names)
         unknown = requested - {purpose.name for purpose in purposes}
@@ -88,7 +97,13 @@ def run_final_stage(
             raise ValueError(f"Unknown Purpose(s): {sorted(unknown)}")
         purposes = [purpose for purpose in purposes if purpose.name in requested]
 
+    mission_stage = MissionStage(MissionCheckpointDeps(
+        output_dir=OUTPUT_DIR, as_of_string=lambda: as_of, sha256=sha256_file,
+        purpose_inputs_sha256=_purpose_inputs_sha256, is_valid_csv_checkpoint=is_valid_csv_checkpoint,
+    ))
     for purpose in purposes:
+        if not mission_stage.checkpoint_valid(purpose):
+            raise ValueError(f"Invalid MISSION checkpoint for {purpose.name}; rerun MISSION before FINAL.")
         mission_path = mission_survivors_path(OUTPUT_DIR, purpose.name)
         if not mission_path.is_file():
             raise FileNotFoundError(
@@ -155,27 +170,20 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    configured = load_purposes(pd.Timestamp(args.as_of).date())
-    if args.purposes is None:
-        selected_purposes = [purpose.name for purpose in configured]
-    else:
-        selected = set(args.purposes)
-        selected_purposes = [
-            purpose.name for purpose in configured if purpose.name in selected
-        ]
-
-    run_mission(
+    configured = run_mission(
         args.as_of,
         resume_from=args.resume_from,
         workers=args.workers,
         purpose_names=args.purposes,
     )
+    selected_purposes = [purpose.name for purpose in configured]
     run_final_stage(
         args.as_of,
         args.purposes,
         bootstrap_resamples=args.bootstrap_resamples,
         bootstrap_seed=args.bootstrap_seed,
         reuse_valid=not args.no_final_reuse,
+        configured_purposes=configured,
     )
     archived = archive_final_summaries(
         args.as_of,

@@ -86,6 +86,7 @@ def reconcile(
     transactions_path: Path = DEFAULT_TRANSACTIONS_PATH,
     positions_path: Path = DEFAULT_POSITIONS_PATH,
     settlement_mapping_path: Path | None = None,
+    allow_legacy_settlement: bool = True,
 ) -> ReconciliationResult:
     """Match post-``as_of`` CAMS redemptions to pending transition orders.
 
@@ -108,6 +109,9 @@ def reconcile(
         mapped = _apply_settlement_mapping(orders, settlement_mapping_path)
     transactions = read_transactions(transactions_path)
     settlements = _match_pending_orders(orders, transactions, as_of)
+
+    if (mapped or settlements) and not allow_legacy_settlement:
+        raise ValueError("Physical settlement requires actual purchase evidence; legacy unit transfer is disabled in the LPS runner pending increment 09.")
 
     positions_changed = False
     if settlements:
