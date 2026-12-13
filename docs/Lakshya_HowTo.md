@@ -588,7 +588,7 @@ The plan allocates each fund amount 50:50 between Amma and Appanna, conserving e
 
 Review the CSV's investor, folio, isin, slice, purpose, pre_rounding_monthly_amount, monthly_sip_amount and rounding_delta. Ignore zero-paise rows as instructions. Compare the sum for each Purpose with its committed monthly_plan and the family total with the reviewed budget. Example: a ₹40,000/month Purpose with X=60%, Y=40% produces ₹12,000/month in X and ₹8,000/month in Y for each Investor. The manifest records the total and line count. A zero family monthly budget removes the plan artifact; legacy CURRENT-only replays do not produce a reviewed SIP plan.
 
-This is a desired recurring investment plan, not a set of registered SIP mandates or a factual Position. Compare against actual existing SIP mandates before establishing, modifying or stopping them; do not blindly create duplicates. Actual execution dates, fund minimums, platform constraints and acceptance are outside the plan. LPS does not consume these amounts as actual units, and they are excluded from the redemption settlement manifest. Preserve the plan for subsequent purchase reconciliation. No new runner or human priority algorithm is introduced.
+This is a desired recurring investment plan, not a set of registered SIP mandates or a factual Position. Compare against actual existing SIP mandates before establishing, modifying or stopping them; do not blindly create duplicates. The plan is checked against reviewed monthly-installment minimums and increments in the purchase preflight (section 11E); actual execution dates, mandate registration, platform acceptance and other constraints remain human responsibilities. LPS does not consume these amounts as actual units, and they are excluded from the redemption settlement manifest. Preserve the plan for subsequent purchase reconciliation. No new runner or human priority algorithm is introduced.
 
 ## 11B. What the LTS run does
 
@@ -606,7 +606,7 @@ materialized slices for human review
 
 `RETAIN` preserves the physical Investor, Folio and ISIN, even if the proposed Purpose changes. LTS may split one holding into multiple Purpose-bearing Slices without requiring a sale. The proposal is not yet a factual LPS attribution. Locked ELSS and equity STCG lots remain subject to the existing lock rules. Existing chosen holdings are retained under the cascade rules; necessary external redemptions/reinvestments are separate from internal reattribution.
 
-ELSS lock-in is already classified. Acquisition-date tax consequences, STCG/LTCG labels, exit loads, transaction costs, liquidity, minimum transaction constraints, and SIP/STP/SWP sequencing stay unused until the source evidence supports them.
+ELSS lock-in is already classified. Acquisition-date tax consequences, STCG/LTCG labels, exit loads, transaction costs, liquidity and SIP/STP/SWP sequencing stay unused until source evidence supports them. Purchase minimums and multiples have a separate dated preflight (section 11E).
 
 LTS must not become a second portfolio optimizer and cannot execute transactions automatically.
 
@@ -944,3 +944,29 @@ Run the usual full-history import with the extra option `--review-output output/
 Run `python -m lps.runner --as-of YYYY-MM-DD --review-output output/attribution/observed_review.csv` after the normal imports and purchase mapping. Only unresolved observed holdings are written to the review. An explicit `--review-holding 'Amma|F123|ISIN'` selects a holding for deliberate redistribution, including a completed Purpose. Edit the rows to describe the complete accepted unit allocation of each selected holding, not a delta. The schema is `investor,folio,isin,slice,units,purpose,observation_sha256`. Run `python -m lps.runner --as-of YYYY-MM-DD --attribution output/attribution/observed_review.csv` to accept. The command rejects stale evidence, unknown Purposes, duplicate Purpose/Slice or nonconserving allocations. NAV/market value are derived from the common observed NAV. The private acceptance archive stores before/after books and provenance; a generated review is local and never overwritten. Do not edit the authoritative Position CSV directly.
 
 When closing a fulfilled Purpose, first establish actual consumption through source evidence; redistribute any surviving wealth deliberately, without inventing Transactions or discarding units. Use the existing common-pool review for financial decisions when appropriate; actual accepted attribution must reflect observed holdings. Retirement is the human-selected ultimate destination if there is no other need. Release/reallocate the freed SIP commitment explicitly in human intent. Remove the closed Purpose from `data/lfs/purpose.csv` only once no active Position remains attributed to it and its SIP is resolved; old zero-unit history may remain. There is no automatic cash ledger or closure algorithm. A review of a residual source does not assume that its proposed target units survived execution exactly; the human allocates observed units using the accepted proposal as guidance.
+
+
+## 11E. Scheme purchase minimums and permitted multiples
+
+Maintain `data/lps/purchase_constraints.csv` with reviewed evidence for the precise scheme/plan ISIN and the intended execution channel (record channel and AMC document/platform reference in `source`). Do not infer purchase rules from NAV, asset class, or another plan's ISIN. The repository ships a header-only template, deliberately without invented or assumed values. Populate only needed rules from applicable current source documentation and recheck changes before trading.
+
+```csv
+isin,kind,minimum,increment,increment_basis,verified_on,valid_until,source
+EXAMPLE,INITIAL,500,100,ZERO,2026-09-01,,Illustrative AMC/channel reference
+EXAMPLE,ADDITIONAL,250,100,MINIMUM,2026-09-01,,Illustrative AMC/channel reference
+EXAMPLE,MONTHLY_SIP,500,100,ZERO,2026-09-01,,Illustrative AMC/channel reference
+```
+
+These values are synthetic, not fund rules. INITIAL is the first purchase in the intended scheme/folio context; ADDITIONAL is a subsequent purchase; MONTHLY_SIP is each monthly installment. ZERO means absolute multiples of increment at or above the minimum; MINIMUM means minimum plus nonnegative integer increments. Both minimum and increment must be positive paise-exact amounts. `verified_on` is the source verification date; optional `valid_until` is inclusive and blank means no known end date, not a guarantee of unchanged terms. One row per ISIN/kind for the selected channel; use `--purchase-constraints PATH` for a separate reviewed rule set. Unknown, future-dated or expired evidence is explicitly not compliant. No universal fallback. This preflight checks only minimum and amount increment, not every AMC restriction (e.g. availability, maximum, investor eligibility, mandate dates or SIP tenure).
+
+Run ordinary LTS as before. The existing LTS manifest contains `purchase_preflight` with check status, dated source, planned amount, nearest permitted amount at/below and at/above, downward residual and upward extra requirement for each relevant line. The rule-file SHA-256 is included in source provenance. No additional generated CSV is needed. The console prints exceptions. For a positive retained destination, lump sums/reinvestment are checked as additional purchases; when a new/empty/fully redeemed destination's sequence is uncertain, both initial and additional possibilities are shown as conditional checks. They are alternative contexts, not duplicate funding. SIP uses monthly installment rules. Zero-paise rows are not purchase instructions. Reinvestment estimates use rounded planned source units times the observed source NAV; they are never certified as actual net proceeds or future purchase amounts.
+
+For an actual tranche, check the intended purchase kind at the execution date (refresh the reviewed source first):
+
+```bash
+python -m lts.runner --as-of YYYY-MM-DD --check-investment EXAMPLE INITIAL 700
+```
+
+The command reports the amount check and returns nonzero for anything other than COMPLIANT; it never executes an order or writes Positions. Subsequent staggered purchases use ADDITIONAL as applicable. Recheck actual cash available from redemption and the current rule; never treat a planning-date estimate as spendable cash. A successful check is limited to the two recorded constraints, not AMC approval.
+
+The economic plan, FINAL selection, per-Purpose budgets and original 50:50 funding amounts remain unchanged. `REVIEW_REQUIRED` is an alert that the proposals are not ready for execution without resolving the listed issues. LTS still publishes its non-authoritative proposal and order IDs for review; do not execute invalid/unknown lines. A downward alternative leaves uninvested money, an upward alternative requires extra funding. Do not automatically choose either, add their residuals across conditional alternatives, silently transfer resources across Purposes/Investors, or change selected Funds. Human may revisit execution sequencing, reviewed budgets or decide on an explicit residual; a constrained cross-line allocator is deliberately not included. Reconcile actual executed amounts through existing LPS evidence. Before subsequent annual exercise, preserve actual remaining resources and review commitments; do not claim the original proposal is fully executed merely because an alternative was feasible.

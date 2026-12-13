@@ -197,7 +197,7 @@ These decisions extend the rationale without claiming the planned features are i
 - [x] 07 — Retained Slice attribution promotion (PR #15 merged).
 - [x] 08 — Preserve accepted Slices through routine CAS imports (PR #16 merged).
 - [x] 09 — Physical settlement lifecycle and replay safety (PR #17 merged).
-- [ ] 10 — Human reconciliation of ambiguous observations.
+- [x] 10 — Human reconciliation of ambiguous observations (PR #18 merged).
 - [ ] 11 — Remaining technical and functional debts in section 6.
 - [ ] 12 — Resilience-led decomposition and simplification.
 
@@ -246,3 +246,7 @@ One order_id represents an economic intention with zero to many redemption and z
 ### Increment 10 — observed attribution acceptance
 
 CAS changed shared-holding exceptions expose a full-allocation review bound to prior Slice allocation and the incoming full unit-bearing evidence. No factual replacement until the human supplies a valid conserving allocation. LPS uses verified order-linked purchases to automatically establish an unassigned holding only when its entire unit history and units are explained by one intended Slice/Purpose. Previously accepted allocations are not silently overwritten by old orders. Unknown/conflicting attribution, residual source holdings and explicitly selected holdings use one evidence-bound local review format; positive unique canonical Slices and declared unique Purposes must conserve observed units. Value remains units times the existing common observed NAV. Archive before/after accepted Position books privately; recognize exact prior reviewed allocation/evidence on replay. No new Transaction, cash ledger or automated Purpose closure. Human uses observed consumption and accepted residual allocation, releases SIP and removes a closed Purpose only after active attribution is gone. Combined cross-order purchases, partial aggregate order allocations and automated exact residual-proposal promotion remain bounded follow-up work; the explicit allocation path is usable now.
+
+### Increment 06a — dated scheme purchase preflight
+
+Use a small separate reviewer-maintained ISIN/kind rule table, `data/lps/purchase_constraints.csv`, with minimum, increment, explicit ZERO/MINIMUM increment basis, verification date, optional expiry and source/channel. Header-only until verified; missing or out-of-date evidence is not approval. LTS checks all positive additional-capital, SIP and reinvestment paths and keeps source hash and exact checks in its existing manifest. For uncertain first-versus-later purchases, show alternative rule contexts; do not add them as multiple funding obligations. Reinvestment is a planning estimate; actual net cash and current rules must be checked at each execution tranche. Existing runner's check-investment mode validates an explicit amount and date. Preserve the economic proposal and 50:50 policy exactly; report nearest permitted amounts and residuals without silent rounding/reallocation or changing FINAL. Non-authoritative proposal publication remains available for review even if checks fail. Human resolves infeasible amounts; a constrained allocator and other AMC eligibility/availability/maximum/mandate constraints are not implemented. No fabricated actual rules or financial data changes.
