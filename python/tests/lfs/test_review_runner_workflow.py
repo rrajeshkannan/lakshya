@@ -102,3 +102,30 @@ def test_presentation_failure_recovers_without_replaying_financial_turn(tmp_path
     _run(data, "review")
     assert (directory / "staging_state.json").read_bytes() == before
     assert (directory / "simulations" / "turn_001" / "simulation_input.csv").is_file()
+
+
+
+def test_compensating_turn_restores_earlier_allocation_without_erasing_history(tmp_path):
+    data, directory = _fixture(tmp_path)
+    _run(data, "init")
+    template = directory / "simulation_input_latest.csv"
+    header = "purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct\n"
+    template.write_text(header + "A,80,5,,\nB,,,100,100\n")
+    _run(data, "turn", "--input", str(template))
+    first = directory / "simulations" / "turn_001"
+    first_review = _rows(first / "purpose_review.csv")
+    template.write_text(header + "A,70,3,,\nB,,,100,100\n")
+    _run(data, "turn", "--input", str(template))
+    second = directory / "simulations" / "turn_002"
+    preserved = (second / "purpose_review.csv").read_bytes()
+    template.write_text(header + "B,220,15,,\nA,,,100,100\n")
+    _run(data, "turn", "--input", str(template))
+    third = directory / "simulations" / "turn_003"
+    assert _rows(third / "purpose_review.csv") == first_review
+    assert (second / "purpose_review.csv").read_bytes() == preserved
+    state = json.loads((directory / "staging_state.json").read_text())
+    assert state["working_revision"] == 3
+    assert state["pool_capital"] == state["pool_monthly_sip"] == 0
+    with (directory / "reconciliation_ledger.csv").open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert {row["turn"] for row in rows} == {"1", "2", "3"}
