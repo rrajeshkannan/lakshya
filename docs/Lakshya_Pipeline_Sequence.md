@@ -522,6 +522,7 @@ sequenceDiagram
     participant Ledger as reconciliation ledger
     participant Ach as Achievability
     participant Commit as commit boundary
+    participant Target as "data/lfs/reviewed_capital.json"
 
     Reviewer->>Stage: INIT
     Stage->>Source: read authoritative state
@@ -538,8 +539,11 @@ sequenceDiagram
     Reviewer->>Commit: COMMIT
     Commit->>Commit: require reviewer satisfaction + both pools zero
     Commit->>Commit: backup purposes_before_commit.csv
-    Commit->>Source: promote staged state
-    Source-->>Reviewer: authoritative Purpose state updated
+    Commit->>Target: mark publication PREPARING
+    Commit->>Source: promote intent-only fields
+    Commit->>Stage: mark working revision COMMITTED
+    Commit->>Target: publish COMMITTED allocation and provenance
+    Target-->>Reviewer: reviewed TARGET capital is durable
 ```
 
 Purpose Staging is a separate execution stage from LFS-Main production. It does not alter FUND, TEAM, COMPOSITION, MISSION, FINAL, or selected FINAL Composition.
@@ -566,7 +570,7 @@ Acquisition percentages use the same pool base at the start of the acquisition p
 
 The reviewer cannot silently create capital or SIP by increasing a capital value or monthly plan. Changes to desired or due are upstream Purpose-input changes, not staging levers.
 
-The authoritative `data/lfs/purpose.csv` remains unchanged until explicit COMMIT. COMMIT requires reviewer satisfaction and both pools equal to zero; the authoritative file is backed up before promotion.
+The authoritative `data/lfs/purpose.csv` remains unchanged until explicit COMMIT. COMMIT requires reviewer satisfaction and both pools equal to zero; the authoritative file is backed up before promotion. Capital is reconciled in cents during review, then translated to exact TARGET amounts with valuation residuals conserved. The committed capital publication survives output cleanup; an interrupted PREPARING publication is invalid. LTS rejects stale Position, intent or FINAL hashes and never silently substitutes CURRENT allocation for a missing committed review.
 
 ---
 
@@ -648,8 +652,10 @@ fund-level TARGET architecture
 Formation Intent then preserves the Purpose-level mapping for LTS:
 
 ```text
-Purpose → Composition
+Purpose → (committed TARGET capital, selected Composition)
 ```
+
+LTS receives economic CURRENT separately from LPS. The approved capital handoff is required for new reviews; legacy replay is an explicit operator choice only.
 
 ---
 
