@@ -24,8 +24,9 @@ from lfs.layout import (
     lfs_manifest_path,
     mission_survivors_path,
 )
-from lfs.mission.purpose_loader import load_purposes
-from lfs.mission.resilient_pipeline import run as run_mission, _load_purpose_capital_as_of
+from lfs.mission.resilient_pipeline import run as run_mission, _prepare_purpose_inputs, _purpose_inputs_sha256
+from lfs.mission.mission_stage import MissionCheckpointDeps, MissionStage
+from lfs.mission.durable_stage_output import is_valid_csv_checkpoint
 from lfs.mission.models import Purpose
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -83,8 +84,10 @@ def run_final_stage(
 ) -> None:
     """Consume persisted MISSION survivors and execute/reuse FINAL outputs."""
     if configured_purposes is None:
-        capital, _ = _load_purpose_capital_as_of(pd.Timestamp(as_of).date())
-        purposes = load_purposes(pd.Timestamp(as_of).date(), observed_capital=capital)
+        purposes, provenance = _prepare_purpose_inputs(pd.Timestamp(as_of).date())
+        manifest = json.loads(lfs_manifest_path(LFS_DATA_DIR.parent).read_text(encoding="utf-8"))
+        if manifest.get("purpose_inputs") != provenance:
+            raise ValueError("Prepared Purpose inputs changed; rerun MISSION before FINAL.")
     else:
         purposes = configured_purposes
     if purpose_names is not None:
@@ -94,7 +97,13 @@ def run_final_stage(
             raise ValueError(f"Unknown Purpose(s): {sorted(unknown)}")
         purposes = [purpose for purpose in purposes if purpose.name in requested]
 
+    mission_stage = MissionStage(MissionCheckpointDeps(
+        output_dir=OUTPUT_DIR, as_of_string=lambda: as_of, sha256=sha256_file,
+        purpose_inputs_sha256=_purpose_inputs_sha256, is_valid_csv_checkpoint=is_valid_csv_checkpoint,
+    ))
     for purpose in purposes:
+        if not mission_stage.checkpoint_valid(purpose):
+            raise ValueError(f"Invalid MISSION checkpoint for {purpose.name}; rerun MISSION before FINAL.")
         mission_path = mission_survivors_path(OUTPUT_DIR, purpose.name)
         if not mission_path.is_file():
             raise FileNotFoundError(

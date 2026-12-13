@@ -40,7 +40,6 @@ from lfs.layout import (
     global_survivors_path,
     lfs_manifest_path,
     pipeline_log_path,
-    purpose_capital_as_of_path,
     purpose_intent_path,
 )
 from lps.purpose_capital import observe_purpose_capital
@@ -166,47 +165,47 @@ def _input_hash(path: Path) -> str:
     return sha256_file(path)
 
 
-def _purpose_capital_as_of_path(as_of: str) -> Path:
-    return purpose_capital_as_of_path(OUTPUT_DIR, as_of)
-
-
-def _load_purpose_capital_as_of(formation_as_of: date) -> tuple[dict[str, Decimal], Path]:
-    """Checkpoint only the LPS Purpose-capital projection, never Positions."""
-    as_of = formation_as_of.isoformat()
-    path = _purpose_capital_as_of_path(as_of)
+def _prepare_purpose_inputs(formation_as_of: date) -> tuple[list[Purpose], dict]:
+    """Consume the LPS projection in memory; freeze only run provenance."""
+    intent_hash = _input_hash(PURPOSES_PATH)
     observation = observe_purpose_capital(
         formation_as_of, positions_path=CURRENT_POSITIONS_PATH,
         transactions_path=TRANSACTIONS_PATH, nav_dir=NAV_DIR,
     )
-    inputs = {"capital_contract": "2", **observation.source_hashes}
-    if not is_valid_csv_checkpoint(path, stage="lps_purpose_capital", as_of=as_of, inputs=inputs):
-        write_csv_checkpoint(
-            path, [{"purpose": name, "capital": str(value)}
-                   for name, value in observation.capital.items()],
-            stage="lps_purpose_capital", as_of=as_of, inputs=inputs,
-            columns=["purpose", "capital"],
-        )
-    if not is_valid_csv_checkpoint(path, stage="lps_purpose_capital", as_of=as_of, inputs=inputs):
-        raise ValueError("Invalid Purpose-capital checkpoint.")
-    with path.open(newline="", encoding="utf-8") as handle:
-        reader = csv.DictReader(handle)
-        if reader.fieldnames != ["purpose", "capital"]:
-            raise ValueError("Invalid Purpose-capital checkpoint schema.")
-        rows = list(reader)
-    capital = {row["purpose"]: Decimal(row["capital"]) for row in rows}
-    if len(capital) != len(rows) or capital != observation.capital:
-        raise ValueError("Purpose-capital checkpoint disagrees with LPS observation.")
-    return capital, path
+    purposes = load_purposes(
+        formation_as_of, purposes_path=PURPOSES_PATH,
+        observed_capital=observation.capital,
+    )
+    if _input_hash(PURPOSES_PATH) != intent_hash:
+        raise ValueError("Purpose intent changed during input preparation.")
+    provenance = {
+        "contract_version": 3,
+        "as_of": formation_as_of.isoformat(),
+        "purpose_intent_sha256": intent_hash,
+        "capital_by_purpose": {
+            name: str(value) for name, value in sorted(observation.capital.items())
+        },
+        "source_hashes": dict(sorted(observation.source_hashes.items())),
+    }
+    return purposes, provenance
 
 
 def _purpose_inputs_sha256(as_of: str) -> str:
-    """Bind MISSION to intent and the exact capital checkpoint and provenance."""
-    snapshot_path = _purpose_capital_as_of_path(as_of)
-    material = (
-        f"purposes:{_input_hash(PURPOSES_PATH)}\n"
-        f"purpose_capital_as_of:{_input_hash(snapshot_path)}\n"
-        f"capital_provenance:{_input_hash(snapshot_path.with_suffix(snapshot_path.suffix + '.complete.json'))}"
-    )
+    """Read the frozen input contract from the existing atomic run manifest.
+
+    Spawned workers must not rely on the parent's in-memory run globals.
+    Hash only the stable input section, never run IDs, timestamps or status.
+    """
+    if not MANIFEST_PATH.is_file():
+        raise FileNotFoundError("LFS manifest is missing; prepare Purpose inputs first.")
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    inputs = manifest.get("purpose_inputs")
+    if (manifest.get("as_of") != as_of or not isinstance(inputs, dict)
+            or inputs.get("as_of") != as_of or inputs.get("contract_version") != 3):
+        raise ValueError("LFS manifest lacks matching Purpose input provenance.")
+    if inputs.get("purpose_intent_sha256") != _input_hash(PURPOSES_PATH):
+        raise ValueError("Purpose intent changed after input preparation.")
+    material = json.dumps(inputs, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return sha256(material.encode("utf-8")).hexdigest()
 
 
@@ -444,6 +443,7 @@ def _trajectory_job_stage() -> TrajectoryJobStage:
         sha256=_sha256,
         mission_checkpoint_valid=_mission_checkpoint_valid,
         trajectory_checkpoint_valid=_trajectory_checkpoint_valid,
+        purpose_inputs_sha256=_purpose_inputs_sha256,
         load_csv_checkpoint=load_csv_checkpoint,
         log=_log,
         detail=_detail,
@@ -561,14 +561,8 @@ def run(
         log=_log,
         detail=_detail,
     )
-    capital, capital_path = _load_purpose_capital_as_of(valuation_date.date())
-    purposes = load_purposes(
-        valuation_date.date(), purposes_path=PURPOSES_PATH, observed_capital=capital,
-    )
-    _RUN_MANIFEST["purpose_capital_as_of"] = {
-        "path": str(capital_path.relative_to(PROJECT_ROOT)),
-        "sha256": _input_hash(capital_path),
-    }
+    purposes, provenance = _prepare_purpose_inputs(valuation_date.date())
+    _RUN_MANIFEST["purpose_inputs"] = provenance
     _write_manifest()
     if purpose_names is not None:
         requested = set(purpose_names)
@@ -582,6 +576,8 @@ def run(
     funds_by_isin = {fund.isin: fund for fund in funds}
     _detail(f"INPUTS_READY funds={len(funds)} purposes={len(purposes)}")
 
+    if resume_from == "mission" and any(not _mission_checkpoint_valid(purpose) for purpose in purposes):
+        raise ValueError("MISSION checkpoints are stale or absent; resume from global to recompute MISSION.")
     if resume_from is not None:
         if _resume_stage().run(
             resume_from=resume_from,
