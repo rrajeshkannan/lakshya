@@ -194,7 +194,7 @@ These decisions extend the rationale without claiming the planned features are i
 - [x] 05 — New lump-sum investment line items with prospective folio identities (PR #12 merged).
 - [x] 05a — FUN-003 zero-Position Purpose (PR #13 merged).
 - [x] 06 — Monthly SIP line items with Purpose-dedicated folios and 50:50 Investor funding (PR #14 merged).
-- [ ] 07 — Retained Slice attribution promotion.
+- [x] 07 — Retained Slice attribution promotion (PR #15 merged).
 - [ ] 08 — Preserve accepted Slices through routine CAS imports.
 - [ ] 09 — Physical settlement lifecycle and replay safety.
 - [ ] 10 — Human reconciliation of ambiguous observations.
@@ -230,3 +230,7 @@ LTS manifest v10 binds source bytes and review artifact hashes. The human accept
 ### FUN-007 — fund-specific purchase amount constraints (owner requested)
 
 - [ ] 06a — Validate executable lump-sum and monthly SIP amounts against each scheme/plan's applicable minimums and permitted amount increments/multiples (including initial versus subsequent purchase where applicable). Source and date the constraints; do not assume universal values. Apply to all prospective purchase paths including reinvestment. Preserve committed Purpose and family funding and 50:50 policy where feasible; surface residuals/infeasible allocations for explicit human review instead of silently changing FINAL or inventing money. Determine the simplest rounding/reconciliation contract before implementation.
+
+### Increment 08 — preserve accepted Slices during routine observation
+
+Compare full-history unit-bearing transaction multisets per physical holding; do not infer unchanged attribution merely from equal net units. Unchanged shared holdings retain exact Slice IDs, units and Purposes; single-Slice holdings carry the existing attribution; full liquidation zeroes all old slices; newly observed holdings remain unassigned until acceptance. Missing/revised prior evidence, disagreement between the existing ledger and Position units, and ambiguous changed shared holdings fail before either file is replaced. Stage both CSVs before individual atomic replacement; pair-wide crash recovery remains ENG debt. The current observation-boundary LFS snapshot also carries shared Slices when transaction-derived units agree; historical effective-dated attribution remains unresolved and later unit movements block historical shared-Slice reconstruction. Production LPS runner temporarily blocks legacy settlement mutations rather than double-debit source units or credit fictitious target units; increment 09 replaces the unsafe settlement contract. The low-level legacy reconciliation API is retained for existing tests/compatibility only, not a supported production path.

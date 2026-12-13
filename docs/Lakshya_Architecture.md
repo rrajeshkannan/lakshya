@@ -827,3 +827,7 @@ Those closed gaps do not justify moving tax assumptions, source interpretation, 
 ### Explicit retained attribution acceptance
 
 A human-approved, source-bound LTS proposal may establish revised Purpose-bearing Slices for fully retained physical holdings through LPS. The physical identity, units, NAV, market value and historical Transactions are conserved. No transaction is inferred. Pending physical redemptions defer promotion of the affected holding. A durable private before/after record provides acceptance provenance and retry safety; ordinary observation must later preserve this accepted state.
+
+### Routine observation after accepted attribution
+
+CAS evidence establishes physical holding totals, never virtual Purpose associations. Full-history import preserves unchanged accepted shared Slices using unit-bearing transaction evidence; an ambiguous change stops before factual file replacement. A new observed holding remains unassigned until human acceptance. Complete liquidation zeroes the accepted slices. The observation-boundary formation snapshot preserves the accepted multi-Slice state when its physical units reconcile. Effective-dated historical attribution and changed shared holdings are handled by subsequent lifecycle work, not guessed from current attribution.
