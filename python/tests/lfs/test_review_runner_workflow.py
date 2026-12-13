@@ -162,3 +162,107 @@ def test_cli_review_then_lts_consumes_approved_capital(tmp_path):
     }
     assert positions.read_bytes() == original
     assert result.reviewed_capital_sha256
+
+
+
+def test_additional_funding_review_and_commit_without_creating_positions(tmp_path):
+    from decimal import Decimal as D
+    from datetime import date
+    from lts.runner import run_lts_transition
+    data, directory = _fixture(tmp_path)
+    positions = data / "lps" / "positions.csv"
+    final = data / "lfs" / "purpose_summaries.csv"
+    original, winners = positions.read_bytes(), final.read_bytes()
+    _run(data, "init")
+    template = directory / "simulation_input_latest.csv"
+    header = "purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct\n"
+    template.write_text(header + "A,,,50,50\n")
+    _run(data, "turn", "--input", str(template), "--additional-capital", "50", "--additional-monthly-sip", "10")
+    state = json.loads((directory / "staging_state.json").read_text())
+    assert state["pool_capital"] == 25 and state["pool_monthly_sip"] == 5
+    assert _rows(directory / "purpose_review_delta_latest.csv")["A"]["change_in_required_return"] == "decreased"
+    template.write_text(header + "B,,,100,100\n")
+    _run(data, "turn", "--input", str(template))
+    state = json.loads((directory / "staging_state.json").read_text())
+    assert state["pool_capital"] == state["pool_monthly_sip"] == 0
+    _run(data, "commit")
+    publication = json.loads((data / "lfs" / "reviewed_capital.json").read_text())
+    assert publication["schema_version"] == 2
+    assert {k: D(v) for k, v in publication["target_capital"].items()} == {"A": D(125), "B": D(225)}
+    assert publication["initial_monthly_sip"] == "20.00"
+    assert publication["additional_monthly_sip"] == "10.00"
+    assert positions.read_bytes() == original and final.read_bytes() == winners
+    with pytest.raises(ValueError, match="separate LTS investment plan"):
+        run_lts_transition(purposes_path=data/"lfs"/"purpose.csv", positions_path=positions,
+            purpose_summaries_path=final, transactions_path=data/"lps"/"absent-transactions.csv",
+            fund_scope_path=data/"lps"/"absent-scope.csv", as_of=date.fromisoformat(AS_OF))
+
+
+def test_revoke_extra_funding_requires_release(tmp_path):
+    data, directory = _fixture(tmp_path)
+    _run(data, "init")
+    template = directory / "simulation_input_latest.csv"
+    header = "purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct\n"
+    template.write_text(header + "A,,,100,100\n")
+    _run(data, "turn", "--input", str(template), "--additional-capital", "20", "--additional-monthly-sip", "5")
+    before = (directory / "staging_state.json").read_bytes()
+    template.write_text(header + "A,,,,\n")
+    with pytest.raises(ValueError, match="release resources first"):
+        _run(data, "turn", "--input", str(template), "--additional-capital", "0")
+    assert (directory / "staging_state.json").read_bytes() == before
+    template.write_text(header + "A,100,10,,\n")
+    _run(data, "turn", "--input", str(template), "--additional-capital", "0", "--additional-monthly-sip", "0")
+    state = json.loads((directory / "staging_state.json").read_text())
+    assert state["pool_capital"] == state["pool_monthly_sip"] == 0
+    assert state["additional_capital"] == state["additional_monthly_sip"] == "0.00"
+    assert (directory / "simulations" / "turn_001" / "staging_state.json").read_bytes() == before
+    _run(data, "commit")
+
+
+@pytest.mark.parametrize("bad", ["-1", "NaN", "Infinity", "0.001"])
+def test_invalid_additional_funding_does_not_advance_turn(tmp_path, bad):
+    data, directory = _fixture(tmp_path)
+    _run(data, "init")
+    before = (directory / "staging_state.json").read_bytes()
+    with pytest.raises(ValueError):
+        _run(data, "turn", "--input", str(directory / "simulation_input_latest.csv"), "--additional-monthly-sip", bad)
+    assert (directory / "staging_state.json").read_bytes() == before
+
+
+def test_monthly_only_addition_preserves_existing_transition_and_paise(tmp_path):
+    from datetime import date
+    from decimal import Decimal as D
+    from lts.runner import run_lts_transition
+    data, directory = _fixture(tmp_path)
+    _run(data, "init")
+    template = directory / "simulation_input_latest.csv"
+    template.write_text("purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct\nA,,,,50\nB,,,,50\n")
+    _run(data, "turn", "--input", str(template), "--additional-monthly-sip", "0.03")
+    _run(data, "commit")
+    with (data / "lfs" / "purpose.csv").open(newline="") as f:
+        assert {row["name"]: D(row["monthly_plan"]) for row in csv.DictReader(f)} == {"A": D("10.02"), "B": D("10.01")}
+    result = run_lts_transition(purposes_path=data/"lfs"/"purpose.csv",
+        positions_path=data/"lps"/"positions.csv", purpose_summaries_path=data/"lfs"/"purpose_summaries.csv",
+        transactions_path=data/"lps"/"absent-transactions.csv", fund_scope_path=data/"lps"/"absent-scope.csv",
+        as_of=date.fromisoformat(AS_OF))
+    assert {row.purpose: row.target_capital for row in result.formation.rows} == {"A": D(100), "B": D(200)}
+
+
+def test_previous_reviewed_capital_schema_remains_readable(tmp_path):
+    from datetime import date
+    from decimal import Decimal as D
+    from lts.runner import run_lts_transition
+    data, directory = _fixture(tmp_path)
+    _run(data, "init")
+    _run(data, "commit")
+    path = data / "lfs" / "reviewed_capital.json"
+    payload = json.loads(path.read_text())
+    payload["schema_version"] = 1
+    for key in ("additional_capital", "initial_monthly_sip", "additional_monthly_sip"):
+        del payload[key]
+    path.write_text(json.dumps(payload))
+    result = run_lts_transition(purposes_path=data/"lfs"/"purpose.csv",
+        positions_path=data/"lps"/"positions.csv", purpose_summaries_path=data/"lfs"/"purpose_summaries.csv",
+        transactions_path=data/"lps"/"absent-transactions.csv", fund_scope_path=data/"lps"/"absent-scope.csv",
+        as_of=date.fromisoformat(AS_OF))
+    assert {row.purpose: row.target_capital for row in result.formation.rows} == {"A": D(100), "B": D(200)}

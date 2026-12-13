@@ -11,7 +11,7 @@ from typing import Mapping
 
 from core.hashing import sha256_file
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 CENT = Decimal("0.01")
 ZERO = Decimal("0")
 
@@ -43,7 +43,8 @@ def working_money(value: object) -> Decimal:
 
 
 def target_capital(
-    current: Mapping[str, Decimal], reviewed: Mapping[str, Decimal]
+    current: Mapping[str, Decimal], reviewed: Mapping[str, Decimal],
+    *, additional_capital: Decimal = ZERO,
 ) -> dict[str, Decimal]:
     """Translate conserved cent-valued decisions into exact TARGET capital.
 
@@ -57,15 +58,16 @@ def target_capital(
     current = {name: money(value) for name, value in current.items()}
     reviewed = {name: working_money(value) for name, value in reviewed.items()}
     seed = {name: cents(value) for name, value in current.items()}
-    if sum(reviewed.values(), ZERO) != sum(seed.values(), ZERO):
-        raise ValueError("Reviewed capital does not conserve the staging seed.")
-    if reviewed == seed:
+    extra = working_money(additional_capital)
+    if sum(reviewed.values(), ZERO) != sum(seed.values(), ZERO) + extra:
+        raise ValueError("Reviewed capital does not conserve the staging seed plus additional funding.")
+    if reviewed == seed and extra == ZERO:
         return dict(current)
     result = {
         name: ZERO if reviewed[name] == ZERO else current[name] + reviewed[name] - seed[name]
         for name in current
     }
-    residual = sum(current.values(), ZERO) - sum(result.values(), ZERO)
+    residual = sum(current.values(), ZERO) + extra - sum(result.values(), ZERO)
     positive = [name for name in reviewed if reviewed[name] > ZERO]
     if residual:
         if not positive:
@@ -74,8 +76,8 @@ def target_capital(
         result[recipient] += residual
     if any(value < ZERO for value in result.values()):
         raise ValueError("Reviewed capital reconciliation produced a negative TARGET.")
-    if sum(result.values(), ZERO) != sum(current.values(), ZERO):
-        raise ValueError("TARGET capital does not conserve exact CURRENT capital.")
+    if sum(result.values(), ZERO) != sum(current.values(), ZERO) + extra:
+        raise ValueError("TARGET capital does not conserve exact CURRENT capital plus additional funding.")
     return result
 
 
@@ -97,7 +99,7 @@ def load_reviewed_capital(
 ) -> dict[str, Decimal]:
     """Validate the committed review against exact source bytes and economics."""
     payload = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(payload, dict) or payload.get("schema_version") != SCHEMA_VERSION:
+    if not isinstance(payload, dict) or type(payload.get("schema_version")) is not int or payload["schema_version"] not in (1, SCHEMA_VERSION):
         raise ValueError("Unsupported reviewed capital contract.")
     if payload.get("status") != "COMMITTED":
         raise ValueError("Reviewed capital publication is incomplete; do not proceed.")
@@ -120,7 +122,19 @@ def load_reviewed_capital(
     recorded = payload.get("target_capital")
     if not isinstance(reviewed, dict) or not isinstance(recorded, dict):
         raise ValueError("Missing reviewed or TARGET capital.")
-    calculated = target_capital(current, reviewed)
+    extra = ZERO
+    if payload["schema_version"] == SCHEMA_VERSION:
+        extra = working_money(payload.get("additional_capital"))
+        baseline_sip = working_money(payload.get("initial_monthly_sip"))
+        extra_sip = working_money(payload.get("additional_monthly_sip"))
+        with purposes_path.open(newline="", encoding="utf-8") as handle:
+            intent = list(csv.DictReader(handle))
+        if {row["name"].strip() for row in intent} != names or len(intent) != len(names):
+            raise ValueError("Reviewed monthly funding Purpose coverage differs.")
+        committed_sip = sum((working_money(row["monthly_plan"].strip() or "0") for row in intent), ZERO)
+        if committed_sip != baseline_sip + extra_sip:
+            raise ValueError("Committed monthly SIP does not conserve the reviewed funding budget.")
+    calculated = target_capital(current, reviewed, additional_capital=extra)
     if {name: money(value) for name, value in recorded.items()} != calculated:
         raise ValueError("Recorded TARGET capital does not match the reviewed allocation.")
     return calculated

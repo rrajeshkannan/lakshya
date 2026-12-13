@@ -140,6 +140,8 @@ def run_lts_transition(
             positions_path=positions_path, summary_path=purpose_summaries_path,
             current=_purpose_capital_from_positions(current_input.active_positions),
         )
+        if sum(reviewed.values(), Decimal("0")) > sum(_purpose_capital_from_positions(current_input.active_positions).values(), Decimal("0")):
+            raise ValueError("Additional lump-sum funding is committed; the separate LTS investment plan is not implemented yet. Do not generate an incomplete transition.")
         reviewed_hash = sha256_file(publication)
     formation = build_formation_intent(
         purposes_path=purposes_path,

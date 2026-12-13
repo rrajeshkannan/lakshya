@@ -40,7 +40,7 @@ from .purpose_staging_adapter import load_intent_rows
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DATA_DIR = PROJECT_ROOT / "data"
 PURPOSES_PATH = purpose_intent_path(DATA_DIR)
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 EPSILON = 1e-8
 INTENT_FIELDS = ["name", "due", "desired", "monthly_plan"]
 PURPOSE_FIELDS = ["name", "due", "value", "desired", "monthly_plan"]
@@ -190,6 +190,11 @@ def initialize_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
         "working_capital": {name: format(working_money(row["value"]), "f") for name, row in rows.items()},
         "pool_capital": 0.0,
         "pool_monthly_sip": 0.0,
+        "initial_capital": format(sum((working_money(row["value"]) for row in rows.values()), Decimal("0")), "f"),
+        "initial_monthly_sip": format(_monthly_total(rows), "f"),
+        "additional_capital": "0.00",
+        "additional_monthly_sip": "0.00",
+        "working_monthly_sip": _monthly_state(rows),
         "status": "STAGING",
     }
     _atomic_write(directory / "staging_state.json", json.dumps(state, indent=2, sort_keys=True) + "\n")
@@ -279,7 +284,7 @@ def _apply_levers(staged: dict[str, dict[str, str]], rows: list[dict[str, str]],
                 assert number is not None
                 if number < 0:
                     raise ValueError(f"Negative {field} for {name}")
-                current[field] = format(working_money(proposed), "f") if field == "value" else str(number)
+                current[field] = format(working_money(proposed), "f")
                 logger.info("TURN=%s LEVER purpose=%s field=%s value=%s", turn, name, field, number)
             else:
                 current[field] = proposed
@@ -298,14 +303,14 @@ def _release_deltas(before: dict[str, dict[str, str]], after: dict[str, dict[str
             logger.info("TURN=%s RELEASE_CAPITAL purpose=%s amount=%.2f pool=%.2f", turn, name, delta, pool_capital)
         elif delta < 0:
             raise ValueError(f"Purpose {name} increased value by {-delta:.2f}; fund increases through pool percentages, not silent money creation")
-        old_sip = _number(before[name]["monthly_plan"], "monthly_plan") or 0.0
-        new_sip = _number(after[name]["monthly_plan"], "monthly_plan") or 0.0
+        old_sip = working_money(before[name]["monthly_plan"].strip() or "0")
+        new_sip = working_money(after[name]["monthly_plan"].strip() or "0")
         delta_sip = old_sip - new_sip
-        if delta_sip > EPSILON:
-            pool_sip += delta_sip
+        if delta_sip > 0:
+            pool_sip = float(working_money(pool_sip) + delta_sip)
             ledger.append({"turn": turn, "kind": "RELEASE_SIP", "purpose": name, "amount": f"{delta_sip:.2f}", "pool_after": f"{pool_sip:.2f}"})
             logger.info("TURN=%s RELEASE_SIP purpose=%s amount=%.2f pool=%.2f", turn, name, delta_sip, pool_sip)
-        elif delta_sip < -EPSILON:
+        elif delta_sip < 0:
             raise ValueError(f"Purpose {name} increased monthly_plan by {-delta_sip:.2f}; fund increases through pool percentages, not silent SIP creation")
     return pool_capital, pool_sip
 
@@ -313,13 +318,14 @@ def _release_deltas(before: dict[str, dict[str, str]], after: dict[str, dict[str
 def _apply_acquisitions(staged: dict[str, dict[str, str]], rows: list[dict[str, str]], turn: int, pool_capital: float, pool_sip: float, ledger: list[dict[str, Any]], logger: Any) -> tuple[float, float]:
     capital_pct, sip_pct = _acquisition_percentages(rows)
     base_capital = working_money(pool_capital)
-    base_sip = pool_sip
+    base_sip = working_money(pool_sip)
     acquired_capital = Decimal("0")
     cumulative_capital_pct = Decimal("0")
-    acquired_sip = 0.0
+    acquired_sip = Decimal("0")
+    cumulative_sip_pct = Decimal("0")
     for row in rows:
         name = row["purpose"].strip()
-        cp = Decimal(row.get("capital_acquire_pct", "").strip() or "0")
+        cp = Decimal((row.get("capital_acquire_pct") or "").strip() or "0")
         if cp:
             cumulative_capital_pct += cp
             if cumulative_capital_pct > 100:
@@ -331,15 +337,18 @@ def _apply_acquisitions(staged: dict[str, dict[str, str]], rows: list[dict[str, 
             staged[name]["value"] = format(working_money(staged[name]["value"]) + amount, "f")
             ledger.append({"turn": turn, "kind": "ACQUIRE_CAPITAL", "purpose": name, "amount": f"{amount:.2f}", "pool_after": f"{base_capital - acquired_capital:.2f}"})
             logger.info("TURN=%s ACQUIRE_CAPITAL purpose=%s pct=%.4f amount=%.2f pool=%.2f", turn, name, cp, amount, base_capital - acquired_capital)
-        sp = _number(row.get("sip_acquire_pct", ""), "sip_acquire_pct") or 0.0
+        sp = Decimal((row.get("sip_acquire_pct") or "").strip() or "0")
         if sp:
-            amount = base_sip * sp / 100.0
+            cumulative_sip_pct += sp
+            if cumulative_sip_pct > 100:
+                raise ValueError("SIP acquisition percentages cannot exceed 100%")
+            amount = cents(base_sip * cumulative_sip_pct / 100) - acquired_sip
             acquired_sip += amount
-            staged[name]["monthly_plan"] = str((_number(staged[name]["monthly_plan"], "monthly_plan") or 0.0) + amount)
+            staged[name]["monthly_plan"] = format(working_money(staged[name]["monthly_plan"].strip() or "0") + amount, "f")
             ledger.append({"turn": turn, "kind": "ACQUIRE_SIP", "purpose": name, "amount": f"{amount:.2f}", "pool_after": f"{base_sip - acquired_sip:.2f}"})
             logger.info("TURN=%s ACQUIRE_SIP purpose=%s pct=%.4f amount=%.2f pool=%.2f", turn, name, sp, amount, base_sip - acquired_sip)
     pool_capital = float(base_capital - acquired_capital)
-    pool_sip = base_sip - base_sip * sip_pct / 100.0
+    pool_sip = float(base_sip - acquired_sip)
     return pool_capital, pool_sip
 
 
@@ -397,13 +406,50 @@ def _validate_review_sources(data_dir: Path, state: dict, as_of: str) -> None:
         raise ValueError("FINAL summary changed; reinitialize review.")
 
 
+def _monthly_state(rows: dict[str, dict[str, str]]) -> dict[str, str]:
+    return {name: format(working_money(row["monthly_plan"].strip() or "0"), "f") for name, row in rows.items()}
+
+
+def _monthly_total(rows: dict[str, dict[str, str]]) -> Decimal:
+    return sum((Decimal(value) for value in _monthly_state(rows).values()), Decimal("0"))
+
+
+def _validate_budgets(state: dict, rows: dict[str, dict[str, str]]) -> None:
+    capital = sum((working_money(row["value"]) for row in rows.values()), Decimal("0"))
+    if capital + working_money(state["pool_capital"]) != working_money(state["initial_capital"]) + working_money(state["additional_capital"]):
+        raise ValueError("Capital budget is not conserved.")
+    if _monthly_total(rows) + working_money(state["pool_monthly_sip"]) != working_money(state["initial_monthly_sip"]) + working_money(state["additional_monthly_sip"]):
+        raise ValueError("Monthly SIP budget is not conserved.")
+
+
+def _revise_funding(pool: float, previous: object, proposed: object | None, *,
+                    label: str, turn: int, ledger: list[dict[str, Any]], logger: Any) -> tuple[float, Decimal]:
+    """Revise a cumulative extra commitment, never a factual holding."""
+    old = working_money(previous)
+    new = old if proposed is None else working_money(proposed)
+    change = new - old
+    balance = working_money(pool) + change
+    if balance < 0:
+        raise ValueError(f"Cannot reduce additional {label} funding below the allocated amount; release resources first.")
+    if change:
+        kind = ("ADD_" if change > 0 else "WITHDRAW_") + label
+        ledger.append({"turn": turn, "kind": kind, "purpose": "", "amount": format(abs(change), "f"), "pool_after": format(balance, "f")})
+        logger.info("TURN=%s %s amount=%s pool=%s", turn, kind, abs(change), balance)
+    return float(balance), new
+
+
 def _validate_working_capital(state: dict, rows: dict[str, dict[str, str]]) -> None:
     actual = {name: format(working_money(row["value"]), "f") for name, row in rows.items()}
     if state.get("working_capital") != actual:
         raise ValueError("Staged capital differs from the completed working revision.")
+    if state.get("working_monthly_sip") != _monthly_state(rows):
+        raise ValueError("Staged monthly SIP differs from the completed working revision.")
+    _validate_budgets(state, rows)
 
 
-def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR) -> Path:
+def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR,
+             additional_capital: str | Decimal | None = None,
+             additional_monthly_sip: str | Decimal | None = None) -> Path:
     as_of_date = date.fromisoformat(as_of)
     directory = _directory(data_dir, as_of)
     state = _state(directory)
@@ -421,7 +467,12 @@ def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR) -> Path:
     after = _apply_levers(before, rows, turn, deferred)
     ledger = _read_csv(directory / "reconciliation_ledger.csv")
     pool_capital, pool_sip = _release_deltas(before, after, turn, deferred, float(state["pool_capital"]), float(state["pool_monthly_sip"]), ledger)
+    pool_capital, extra_capital = _revise_funding(pool_capital, state["additional_capital"], additional_capital, label="CAPITAL", turn=turn, ledger=ledger, logger=deferred)
+    pool_sip, extra_sip = _revise_funding(pool_sip, state["additional_monthly_sip"], additional_monthly_sip, label="SIP", turn=turn, ledger=ledger, logger=deferred)
     pool_capital, pool_sip = _apply_acquisitions(after, rows, turn, pool_capital, pool_sip, ledger, deferred)
+    next_budget = dict(state, pool_capital=pool_capital, pool_monthly_sip=pool_sip,
+                       additional_capital=format(extra_capital, "f"), additional_monthly_sip=format(extra_sip, "f"))
+    _validate_budgets(next_budget, after)
 
     purposes = {name: _purpose(row, as_of_date) for name, row in after.items()}
     required_by_purpose = {name: required_annual_return(purpose) for name, purpose in purposes.items()}
@@ -454,7 +505,8 @@ def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR) -> Path:
     _write_csv(staged_path, PURPOSE_FIELDS, list(after.values()))
     _write_csv(directory / "reconciliation_ledger.csv", LEDGER_FIELDS, ledger)
     _write_csv(directory / "achievability_latest.csv", RESULT_FIELDS, results)
-    state.update({"working_capital": {name: format(working_money(row["value"]), "f") for name, row in after.items()}, "achievability_sha256": evidence_hashes, "turn": turn, "working_revision": turn, "pool_capital": pool_capital, "pool_monthly_sip": pool_sip, "last_turn_input_sha256": sha256_file(turn_path)})
+    state.update(next_budget)
+    state.update({"working_monthly_sip": _monthly_state(after), "working_capital": {name: format(working_money(row["value"]), "f") for name, row in after.items()}, "achievability_sha256": evidence_hashes, "turn": turn, "working_revision": turn, "pool_capital": pool_capital, "pool_monthly_sip": pool_sip, "last_turn_input_sha256": sha256_file(turn_path)})
     _atomic_write(directory / "staging_state.json", json.dumps(state, indent=2, sort_keys=True) + "\n")
     _flush_deferred_log(directory / "staging.log", deferred, turn=turn, turn_path=turn_path, pool_capital=pool_capital, pool_sip=pool_sip)
     return directory
@@ -483,7 +535,7 @@ def commit_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
             raise ValueError(f"Achievability evidence changed for {name}; repeat review.")
     current = exact_purpose_capital_from_positions(positions_path)
     reviewed = {name: working_money(row["value"]) for name, row in staged_rows.items()}
-    target = target_capital(current, reviewed)
+    target = target_capital(current, reviewed, additional_capital=working_money(state["additional_capital"]))
     if state["working_revision"] == 0 and target != current:
         raise ValueError("Capital redistribution requires a completed review turn.")
     publication = reviewed_capital_path(data_dir / "lfs")
@@ -492,6 +544,9 @@ def commit_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
         "status": "PREPARING",
         "as_of": as_of,
         "working_revision": state["working_revision"],
+        "additional_capital": state["additional_capital"],
+        "initial_monthly_sip": state["initial_monthly_sip"],
+        "additional_monthly_sip": state["additional_monthly_sip"],
         "positions_sha256": state["positions_sha256"],
         "final_summary_sha256": sha256_file(summary_path),
         "staged_sha256": sha256_file(staged),
