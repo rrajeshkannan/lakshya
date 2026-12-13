@@ -17,6 +17,7 @@ from decimal import Decimal, ROUND_HALF_EVEN
 from pathlib import Path
 
 from core.hashing import sha256_file
+from core.persistence import write_json_atomic
 from .position_persistence import read_positions
 from .positions import validate_physical_book
 from .transaction_persistence import read_transactions
@@ -532,9 +533,7 @@ def _validate_order(order: object, index: int, path: Path) -> None:
 
 
 def _replace_json(path: Path, payload: dict[str, object]) -> None:
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    write_json_atomic(path, payload, indent=2)
 
 
 __all__ = [

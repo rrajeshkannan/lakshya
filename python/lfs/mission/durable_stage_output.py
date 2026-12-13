@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pandas as pd
+from core.persistence import atomic_path
 
 from .stage_checkpoint import is_valid_completion_marker, write_completion_marker
 
@@ -18,11 +19,9 @@ def write_csv_checkpoint(
     inputs: dict[str, str] | None = None,
 ) -> int:
     """Atomically write a CSV and then atomically publish its completion marker."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
     frame = pd.DataFrame(rows)
-    frame.to_csv(temporary, index=False)
-    temporary.replace(path)
+    with atomic_path(path) as temporary:
+        frame.to_csv(temporary, index=False)
     write_completion_marker(
         path,
         stage=stage,

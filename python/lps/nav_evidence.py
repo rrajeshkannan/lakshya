@@ -24,6 +24,7 @@ import json
 from pathlib import Path
 
 import pandas as pd
+from core.persistence import write_json_atomic
 
 from .scheme import scheme_record
 
@@ -212,7 +213,4 @@ class NavEvidenceStore:
             return json.load(f)
 
     def _write(self, payload: dict) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
-            f.write("\n")
+        write_json_atomic(self.path, payload, indent=2)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -11,6 +10,7 @@ from typing import Any
 import pandas as pd
 
 from core.models import ElevationEvidence, ProtectionEvidence
+from core.persistence import write_json_atomic
 from core.rolling_returns import RollingReturnEvidence
 
 from .composition import Composition, composition_identity
@@ -95,15 +95,7 @@ def fingerprint_to_payload(fingerprint: CompositionFingerprint) -> dict[str, Any
 
 
 def _write_json_atomic(destination: Path, payload: dict[str, Any]) -> Path:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_suffix(destination.suffix + ".tmp")
-    with temporary.open("w", encoding="utf-8") as handle:
-        json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
-        handle.write("\n")
-        handle.flush()
-        os.fsync(handle.fileno())
-    temporary.replace(destination)
-    return destination
+    return write_json_atomic(destination, payload, ensure_ascii=False, separators=(",", ":"))
 
 
 def persist_fingerprint_evidence(fingerprint: CompositionFingerprint, root: Path) -> Path:

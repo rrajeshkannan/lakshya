@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 from decimal import Decimal
 from pathlib import Path
+from core.persistence import atomic_path
 
 from .positions import PRIMARY_SLICE, Position, PositionId
 
@@ -33,22 +34,23 @@ POSITION_FIELDS = (
 def write_positions(path: Path, positions: list[Position]) -> None:
     """Write the complete Position collection as a simple CSV state file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=POSITION_FIELDS)
-        writer.writeheader()
-        for position in positions:
-            writer.writerow(
-                {
-                    "investor": position.id.investor,
-                    "folio": position.id.folio,
-                    "isin": position.id.isin,
-                    "slice": position.id.slice,
-                    "units": str(position.units),
-                    "nav": _text(position.nav),
-                    "market_value": _text(position.market_value),
-                    "purpose": _text(position.purpose),
-                }
-            )
+    with atomic_path(path) as temporary:
+        with temporary.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=POSITION_FIELDS)
+            writer.writeheader()
+            for position in positions:
+                writer.writerow(
+                    {
+                        "investor": position.id.investor,
+                        "folio": position.id.folio,
+                        "isin": position.id.isin,
+                        "slice": position.id.slice,
+                        "units": str(position.units),
+                        "nav": _text(position.nav),
+                        "market_value": _text(position.market_value),
+                        "purpose": _text(position.purpose),
+                    }
+                )
 
 
 def read_positions(path: Path) -> list[Position]:
