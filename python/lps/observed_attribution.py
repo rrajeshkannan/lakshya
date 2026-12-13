@@ -7,7 +7,6 @@ silently overwritten by an old order.
 """
 from __future__ import annotations
 
-import csv
 import json
 import tempfile
 from collections import defaultdict
@@ -17,7 +16,7 @@ from pathlib import Path
 from shutil import rmtree
 
 from core.hashing import sha256_file
-from .attribution_review import accepted_allocation, key, purpose_names, read_allocations, review_rows, write_review
+from .attribution_review import accepted_allocation, key, observation_digest, purpose_names, read_allocations, review_rows, write_review
 from .positions import Position, PositionId
 from .position_persistence import read_positions, write_positions
 from .transaction_persistence import read_transactions
@@ -38,7 +37,7 @@ def _nav(group):
     return nav
 
 
-def _commit(data_root, path, positions, sources, *, as_of):
+def _commit(data_root, path, positions, sources, *, as_of, reviewed):
     """Archive accepted before/after books privately, then replace atomically."""
     root = data_root / "lps" / "attribution_acceptances" / "observed"
     root.mkdir(parents=True, exist_ok=True)
@@ -51,12 +50,12 @@ def _commit(data_root, path, positions, sources, *, as_of):
         if before != sources[path] or any(sha256_file(p) != h for p, h in sources.items()):
             raise ValueError("Attribution sources changed; regenerate review.")
         receipt = {"as_of": as_of.isoformat(), "before_sha256": before,
-                   "after_sha256": after,
+                   "after_sha256": after, "reviewed_holdings": reviewed,
                    "sources": {str(p.relative_to(data_root)) if p.is_relative_to(data_root) else p.name: h
                                for p, h in sources.items()}}
         (tmp / "acceptance.json").write_text(json.dumps(receipt, indent=2) + "\n")
         # Keep evidence-bound history without overwriting an earlier acceptance.
-        archive = root / (before + "-" + after)
+        archive = root / (before + "-" + after + "-" + sources[data_root / "lps" / "transactions.csv"])
         if archive.exists():
             if (sha256_file(archive / "positions_before.csv") != before
                     or sha256_file(archive / "positions_after.csv") != after):
@@ -115,6 +114,15 @@ def reconcile_attribution(*, data_root: Path, as_of: date,
             source_orders[(o["source_investor"], o["source_folio"], o["source_isin"])].append(o)
             for ev in o.get("purchase_evidence", []):
                 targets[(ev["investor"], ev["folio"], ev["isin"])].append((o, ev))
+    # A previous explicit acceptance of this exact allocation and unit evidence
+    # remains valid through repricing, but not new physical events.
+    accepted = set()
+    archive_root = lps / "attribution_acceptances" / "observed"
+    for receipt_path in archive_root.glob("*/acceptance.json"):
+        receipt = json.loads(receipt_path.read_text())
+        if sha256_file(receipt_path.parent / "positions_after.csv") != receipt["after_sha256"]:
+            raise ValueError("Observed attribution archive provenance mismatch.")
+        accepted.update(receipt.get("reviewed_holdings", []))
     manual = read_allocations(allocation_path) if allocation_path else {}
     requested = set(review_holdings)
     if set(manual) - set(groups) or requested - set(groups):
@@ -154,17 +162,20 @@ def reconcile_attribution(*, data_root: Path, as_of: date,
         # A residual source can require the accepted annual re-slicing even
         # when its physical total is already correct. Do not guess allocation.
         residual = any(o.get("redemption_evidence") for o in source_orders.get(holding, []))
-        if holding in requested or unknown or conflicting or residual:
+        already_accepted = observation_digest(holding, group, transactions) in accepted
+        if holding in requested or unknown or ((conflicting or residual) and not already_accepted):
             reason = ("explicit review" if holding in requested else
                       "unassigned or closed Purpose" if unknown else
                       "purchase attribution conflict" if conflicting else "review residual source allocation")
             exceptions[holding] = reason
     after = [p for p in positions if key(p) not in replacements]
     after.extend(p for group in replacements.values() for p in group)
+    if review_path and exceptions and review_path.exists():
+        raise ValueError("Review file already exists; preserve or move it before generating.")
     if replacements:
-        # Replacing identical content is unnecessary.
         after.sort(key=lambda p: p.id.key)
-        _commit(data_root, book, after, sources, as_of=as_of)
+        reviewed = [observation_digest(h, after, transactions) for h in replacements]
+        _commit(data_root, book, after, sources, as_of=as_of, reviewed=reviewed)
     if review_path and exceptions:
         current = after if replacements else positions
         rows = [row for holding in exceptions for row in review_rows(holding, current, transactions)[0]]
