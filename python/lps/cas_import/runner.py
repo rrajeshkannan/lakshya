@@ -11,7 +11,8 @@ from pathlib import Path
 
 from .adapter import adapt_cas
 from .validation import validate_parse_warnings, validate_scheme_unit_balances
-from .slice_preservation import preserve_investor_slices
+from .slice_preservation import preserve_investor_slices, SharedAttributionRequired
+from lps.attribution_review import read_allocations, purpose_names, write_review
 from lps.position_persistence import read_positions, write_positions
 from lps.transaction_persistence import read_transactions, write_transactions
 from lps.transactions import Transaction
@@ -44,6 +45,7 @@ def _replace_investor_transactions(
 def persist_investor_observation(
     investor: str, incoming: list[Transaction], *,
     transactions_path: Path, positions_path: Path,
+    allocations=None, purposes=None,
 ) -> tuple[int, list[tuple[str, str, str]]]:
     """Validate the complete replacement before writing either factual file.
 
@@ -55,6 +57,7 @@ def persist_investor_observation(
     existing_positions = read_positions(positions_path) if positions_path.exists() else []
     family_positions, unassigned = preserve_investor_slices(
         existing_positions, investor, existing_transactions, incoming,
+        allocations=allocations, purposes=purposes,
     )
     family_transactions = _replace_investor_transactions(existing_transactions, investor, incoming)
     transactions_path.parent.mkdir(parents=True, exist_ok=True)
@@ -75,6 +78,8 @@ def run(
     password: str,
     investor: str | None = None,
     valuation_as_of_date: date | None = None,
+    attribution_path: Path | None = None,
+    review_path: Path | None = None,
 ) -> None:
     casparser = _load_casparser()
 
@@ -96,10 +101,20 @@ def run(
         transaction.transaction_date > valuation_as_of_date for transaction in transactions
     ):
         raise ValueError("CAS contains transactions after the declared observation boundary.")
-    active_count, unassigned = persist_investor_observation(
-        ledger_investor, transactions, transactions_path=TRANSACTIONS_PATH,
-        positions_path=POSITIONS_PATH,
-    )
+    try:
+        active_count, unassigned = persist_investor_observation(
+            ledger_investor, transactions, transactions_path=TRANSACTIONS_PATH,
+            positions_path=POSITIONS_PATH,
+            allocations=read_allocations(attribution_path) if attribution_path else None,
+            purposes=purpose_names(LPS_DATA_DIR.parent / "lfs" / "purpose.csv") if attribution_path else None,
+        )
+    except SharedAttributionRequired as exc:
+        for holding, (_, total) in exc.reviews.items():
+            print("Required observed total: " + "|".join(holding) + f" = {total} units")
+        if review_path:
+            write_review(review_path, [row for rows, _ in exc.reviews.values() for row in rows])
+            print(f"Review template: {review_path}")
+        raise
     print(f"Persisted Transactions: {TRANSACTIONS_PATH.relative_to(PROJECT_ROOT)}")
     print(f"Active accepted/observed slices: {active_count}")
     print(f"Persisted Positions: {POSITIONS_PATH.relative_to(PROJECT_ROOT)}")
@@ -125,6 +140,8 @@ def main() -> None:
         type=date.fromisoformat,
         help="statement observation date (YYYY-MM-DD); pricing is done by lps.runner",
     )
+    parser.add_argument("--attribution", type=Path, help="Accept exact reviewed Slice allocation for changed shared holdings.")
+    parser.add_argument("--review-output", type=Path, help="Write a local editable review only if shared attribution is ambiguous.")
     args = parser.parse_args()
 
     pdf_path = args.pdf if args.pdf.is_absolute() else PROJECT_ROOT / args.pdf
@@ -140,6 +157,7 @@ def main() -> None:
         password,
         investor=args.investor,
         valuation_as_of_date=args.as_of,
+        attribution_path=args.attribution, review_path=args.review_output,
     )
 
 

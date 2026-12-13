@@ -102,3 +102,40 @@ def test_first_import_establishes_physical_evidence_not_attribution(tmp_path):
     assert observe(ledger, positions, [tx("100")]) == (1, [("Amma", "F1", "X")])
     assert read_positions(positions) == [Position(PositionId("Amma", "F1", "X"), D(100))]
     assert read_transactions(ledger) == [tx("100")]
+
+
+def test_shared_exception_review_roundtrip(tmp_path):
+    from lps.cas_import.slice_preservation import SharedAttributionRequired
+    ledger, positions, transactions = fixture(tmp_path)
+    incoming = transactions[:2] + [tx("-5", day="2026-10-01")]
+    before = (ledger.read_bytes(), positions.read_bytes())
+    with pytest.raises(SharedAttributionRequired) as exc:
+        observe(ledger, positions, incoming)
+    holding = ("Amma","F1","X")
+    rows, total = exc.value.reviews[holding]
+    assert total == 95
+    assert (ledger.read_bytes(), positions.read_bytes()) == before
+    rows[0]["units"] = "35"
+    persist_investor_observation("Amma", incoming, transactions_path=ledger,
+                                 positions_path=positions, allocations={holding: rows}, purposes={"A","B"})
+    assert {(p.purpose,p.units) for p in read_positions(positions)
+            if p.id.investor=="Amma" and p.id.folio=="F1"} == {("A",D(35)),("B",D(60))}
+    # A stale review cannot authorize another physical change.
+    with pytest.raises(ValueError, match="stale"):
+        persist_investor_observation("Amma", incoming+[tx("-1",day="2026-10-02")],
+            transactions_path=ledger,positions_path=positions,allocations={holding:rows},purposes={"A","B"})
+
+
+def test_shared_review_rejects_nonconserving_allocation(tmp_path):
+    from lps.cas_import.slice_preservation import SharedAttributionRequired
+    ledger, positions, transactions = fixture(tmp_path)
+    incoming = transactions[:2]+[tx("5",day="2026-10-01")]
+    with pytest.raises(SharedAttributionRequired) as exc:
+        observe(ledger,positions,incoming)
+    holding=("Amma","F1","X")
+    rows,_=exc.value.reviews[holding]
+    before=(ledger.read_bytes(),positions.read_bytes())
+    with pytest.raises(ValueError,match="conserve observed"):
+        persist_investor_observation("Amma",incoming,transactions_path=ledger,positions_path=positions,
+                                     allocations={holding:rows},purposes={"A","B"})
+    assert (ledger.read_bytes(),positions.read_bytes())==before

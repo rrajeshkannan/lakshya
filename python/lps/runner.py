@@ -35,7 +35,7 @@ def _ledger_counts(positions: list[Position]) -> tuple[int, int]:
     return len(holdings), active_slices
 
 
-def run(as_of: date) -> None:
+def run(as_of: date, *, attribution_path=None, review_path=None, review_holdings=()) -> None:
     """Fetch NAV coverage, reprice the book, then reconcile settlements."""
     transactions = read_transactions(DEFAULT_TRANSACTIONS_PATH)
     if any(t.units and t.transaction_date > as_of for t in transactions):
@@ -53,6 +53,10 @@ def run(as_of: date) -> None:
         settlement_mapping_path=SETTLEMENT_MAPPING_PATH,
         observation_as_of=as_of,
     )
+    from lps.observed_attribution import reconcile_attribution
+    attribution = reconcile_attribution(data_root=DATA_ROOT, as_of=as_of,
+                                        allocation_path=attribution_path, review_path=review_path,
+                                        review_holdings=review_holdings)
     positions = read_positions(DEFAULT_POSITIONS_PATH)
     holdings, active_slices = _ledger_counts(positions)
     book = sum(
@@ -79,6 +83,10 @@ def run(as_of: date) -> None:
               f"difference {row['recorded_amount_difference']}")
     for issue in result.unresolved:
         print(f"  Unresolved: {issue}")
+    for holding in attribution["promoted"]:
+        print("  Accepted observed attribution: " + "|".join(holding))
+    for item in attribution["exceptions"]:
+        print("  Attribution review: " + "|".join(item["holding"]) + " — " + item["reason"])
     print(f"Last reconciliation as of: {result.as_of if result.manifest_present else 'unavailable'}")
 
 
@@ -87,14 +95,23 @@ def main() -> None:
     parser.add_argument("--as-of", required=True, type=date.fromisoformat)
     parser.add_argument("--accept-retained", metavar="MANIFEST_SHA256",
                         help="Explicitly accept fully retained attribution from the reviewed LTS manifest; no valuation or settlement run.")
+    parser.add_argument("--attribution", type=Path, help="Accept an evidence-bound human allocation CSV.")
+    parser.add_argument("--review-output", type=Path, help="Generate local review CSV for unresolved holdings.")
+    parser.add_argument("--review-holding", action="append", default=[], metavar="INVESTOR|FOLIO|ISIN", help="Explicitly review an observed holding, including Purpose closure.")
     args = parser.parse_args()
+    holdings = [tuple(value.split("|")) for value in args.review_holding]
+    if any(len(key) != 3 or not all(key) for key in holdings):
+        parser.error("--review-holding requires INVESTOR|FOLIO|ISIN")
+    if args.accept_retained and (args.attribution or args.review_output or holdings):
+        parser.error("Retained acceptance is a separate operation.")
     if args.accept_retained:
         from lps.attribution_promotion import promote_retained
         receipt = promote_retained(data_root=DATA_ROOT, as_of=args.as_of,
                                    accepted_manifest_sha256=args.accept_retained)
         print(json.dumps(receipt, indent=2))
     else:
-        run(args.as_of)
+        run(args.as_of, attribution_path=args.attribution, review_path=args.review_output,
+            review_holdings=holdings)
 
 
 if __name__ == "__main__":
