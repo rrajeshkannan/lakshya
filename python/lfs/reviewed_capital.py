@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Mapping
 
 from core.hashing import sha256_file
+from lps.purpose_capital import complete_purpose_capital
 
 SCHEMA_VERSION = 2
 CENT = Decimal("0.01")
@@ -53,9 +54,9 @@ def target_capital(
     is placed on the largest nonzero reviewed allocation (name breaks ties).
     An unchanged allocation exactly reproduces current capital.
     """
-    if not current or set(current) != set(reviewed):
-        raise ValueError("Reviewed and current Purpose capital coverage differs.")
-    current = {name: money(value) for name, value in current.items()}
+    current = complete_purpose_capital(
+        {name: money(value) for name, value in current.items()}, reviewed
+    )
     reviewed = {name: working_money(value) for name, value in reviewed.items()}
     seed = {name: cents(value) for name, value in current.items()}
     extra = working_money(additional_capital)
@@ -116,12 +117,13 @@ def load_reviewed_capital(
         if payload.get(key) != sha256_file(source):
             raise ValueError(f"Reviewed capital provenance mismatch: {key}.")
     names = final_summary_names(summary_path, as_of)
-    if set(current) != names:
-        raise ValueError("CURRENT capital and FINAL Purpose coverage differ.")
+    current = complete_purpose_capital(current, names)
     reviewed = payload.get("reviewed_capital")
     recorded = payload.get("target_capital")
     if not isinstance(reviewed, dict) or not isinstance(recorded, dict):
         raise ValueError("Missing reviewed or TARGET capital.")
+    if set(reviewed) != names or set(recorded) != names:
+        raise ValueError("Reviewed and TARGET Purpose coverage differs from FINAL.")
     extra = ZERO
     if payload["schema_version"] == SCHEMA_VERSION:
         extra = working_money(payload.get("additional_capital"))

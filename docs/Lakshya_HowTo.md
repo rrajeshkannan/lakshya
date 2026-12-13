@@ -877,3 +877,9 @@ Before accepting a transition run for human review, verify:
 - [ ] no artifact is presented as an execution instruction.
 
 The existing operating procedure remains in force; this checklist adds transition-specific review gates.
+
+## Purpose lifecycle: introducing a zero-Position Purpose
+
+Declare a new Purpose in the intent file before running LFS; no dummy Position, folio or transaction is needed. A valid Positions file with no active record for that Purpose contributes zero capital. An inactive zero-unit historical record need not have a current NAV. Missing/invalid valuation of an active attributed Position is an error, not zero; an observed allocation to an undeclared Purpose must be resolved before review. The analytical Fund universe must still be available. A dated positive target with neither capital nor future monthly funding has no finite required return; declare funding before formation rather than bypass the scientific gate. A new Purpose with monthly funding can receive a FINAL formation subject to normal qualification; it can receive allocations in staging, or remain at zero immediate TARGET and be funded through a future SIP plan. The immediate LTS transition produces no artificial holding for it.
+
+**Closure requirement (not implemented):** When a Purpose is achieved, record actual spending through external evidence, close it through human acceptance and release only the remaining resources to the common pool; redistribute to active Purposes, with Retirement the human's ultimate surplus destination. Preserve historical attribution and actual holdings. Do not merely delete an intent row or clear active Position attribution to simulate closure; the dedicated lifecycle/reconciliation increment must first support that operation.

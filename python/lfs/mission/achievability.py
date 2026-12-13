@@ -52,6 +52,9 @@ def required_annual_return(purpose: Purpose) -> float | None:
     if _future_value(purpose.capital, contribution, 0.0, months) >= target:
         return 0.0
 
+    if purpose.capital == 0 and contribution == 0:
+        raise ValueError(f"Purpose {purpose.name} has a positive target but no initial capital or monthly funding; declare funding before formation.")
+
     low = -0.999999
     high = 1.0
     while _future_value(purpose.capital, contribution, high, months) < target:
