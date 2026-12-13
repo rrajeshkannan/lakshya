@@ -2,7 +2,7 @@
 
 This is the practical operating guide for a Lakshya annual review. `docs/Lakshya_Architecture.md` defines the contracts; `docs/Lakshya_Pipeline_Sequence.md` defines execution and persistence boundaries.
 
-**Release:** Production v1.0.0, valuation as-of 2026-09-30
+**Operating guide:** Annual review workflow, maintained with each engineering increment. Production v1.0.0 (2026-09-30) is the historical validation baseline, not the date to use for the next annual review.
 
 The three-system mental model is:
 
@@ -12,17 +12,57 @@ LFS — form the reviewed architecture
 LTS — transition CURRENT → TARGET
 ```
 
-Follow the annual review in order. Do not skip a manual checkpoint.
+Follow the annual review in order. This is an operator's runbook, not an unattended batch script. Every manual checkpoint is a deliberate human gate.
 
-```bash
-python -m lps.cas_import.runner input/<Investor>_CAS_<range>.pdf --investor <Investor> --as-of 2026-09-30
-python -m lps.runner --as-of 2026-09-30
-python -m lfs.runner --as-of 2026-09-30
-python -m lfs.review_runner init --as-of 2026-09-30
-python -m lts.runner --as-of 2026-09-30
+## Annual sequence at a glance
+
+```mermaid
+flowchart TD
+    A["Choose as-of; back up; inspect pending transitions"] --> B["CAS import: Amma, then Appanna"]
+    B --> C["LPS valuation and reconciliation review"]
+    C --> D["Check economic CURRENT, scope and Purpose intent"]
+    D --> E["LFS: FUND through FINAL"]
+    E --> F["Inspect all FINAL decisions"]
+    F --> G["Purpose Staging INIT"]
+    G --> H["Inspect whole-family review"]
+    H --> I{"Satisfied and both pools zero?"}
+    I -->|"No"| J["Edit next-turn input"]
+    J --> K["TURN: recalculate and preserve history"]
+    K --> H
+    I -->|"Yes"| L["Explicit COMMIT"]
+    L --> M["Review and archive annual state"]
+    M --> N["LTS: generate proposal"]
+    N --> O["Review holdings, slices, tax and orders"]
+    O --> P["Human acceptance / external execution"]
+    P --> Q["Subsequent observation and reconciliation"]
+    Q --> R["Inspect exceptions; resolve with human where needed"]
 ```
 
-Import the statement first. `lps.runner` then fetches NAV, prices the book, and reconciles settlements. Confirm with `pytest python/tests/`.
+Use one agreed date for the annual analytical exercise. Examples below use a shell variable (Bash/zsh); substitute the actual date before running anything. Run one command at a time, inspect its results and follow the corresponding section.
+
+```bash
+AS_OF=YYYY-MM-DD  # replace with the actual annual observation date
+# After preparing each full-history CAS file under input/:
+python -m lps.cas_import.runner input/Amma_CAS_<range>.pdf --investor Amma --as-of "$AS_OF"
+python -m lps.cas_import.runner input/Appanna_CAS_<range>.pdf --investor Appanna --as-of "$AS_OF"
+python -m lps.runner --as-of "$AS_OF"
+python -m lfs.runner --as-of "$AS_OF"
+python -m lfs.review_runner init --as-of "$AS_OF"
+# Human review loop: edit the generated simulation_input_latest.csv before each turn.
+python -m lfs.review_runner turn --as-of "$AS_OF" --input "output/purpose_staging/$AS_OF/simulation_input_latest.csv"
+# Repeat the preceding turn only after reviewing results and editing a new input.
+# To inspect/resume presentation without applying another financial turn:
+python -m lfs.review_runner review --as-of "$AS_OF"
+# Only when the human is satisfied and both pools are reconciled:
+python -m lfs.review_runner commit --as-of "$AS_OF"
+# Review and persist the intended annual state (section 10).
+# Confirm the reviewed-capital publication is COMMITTED before proceeding to LTS.
+python -m lts.runner --as-of "$AS_OF"
+```
+
+Replace the entire example filename (including <range>) with the actual filename; angle-bracket placeholders are not shell arguments. The five runner entry points remain the same; the review runner has multiple subcommands and may be called many times.
+
+**Current capability boundary:** The reviewer-workflow increment supplies snapshots and comparisons. FUN-001 carries committed existing capital to LTS through `data/lfs/reviewed_capital.json`. The installed code must include both increments for this combined workflow. Additional resource injections, fund-level SIP/lump-sum plans, retained attribution promotion, and full multi-slice CAS reconciliation are subsequent increments, not commands that exist today. Consult the engineering understanding document and merged release state before proceeding with those operations.
 
 ---
 
@@ -35,7 +75,16 @@ cd /path/to/lakshya
 python -m pip install -e ".[test]"
 ```
 
-Do not edit generated files under `output/` by hand. `data/lfs/purpose.csv` is the human intent file. `data/lfs/purpose_summaries.csv` and `data/lfs/manifest.json` are written by LFS.
+Before the annual exercise:
+
+1. Confirm the intended reviewed code revision with `git status --short` and `git log -1 --oneline`. Resolve unrelated changes before operating on the family book.
+2. Use Python 3.14 or later as required by pyproject.toml; run `python -m pytest python/tests/` and stop on unexpected failures.
+3. Create a private backup of the complete `data/` directory, the prior dated staging workspace and original statements, outside disposable output. Record the code revision and observation date. Do not publish family statements, passwords or unreviewed personal records.
+4. Inspect any existing `data/lps/transition_manifest.json` and settlement mapping. Do not create a new manifest over unresolved orders or stale settlement rows. Existing manifest replacement/reconciliation has known lifecycle limitations; resolve with the human before proceeding.
+5. Select one annual valuation date. The CAS import `--as-of` does **not** filter transactions; do not import statements extending beyond the intended annual observation boundary and assume the date flag will remove later movements. Historical replay requires the appropriate source/snapshot.
+6. Keep the entire annual workspace until the review, execution plan and required records have been safely preserved.
+
+Do not edit generated files under `output/` by hand. The deliberately editable exception is the next-turn input template, `simulation_input_latest.csv` (or your own separate input CSV). `data/lfs/purpose.csv` is the human intent file. `data/lfs/purpose_summaries.csv` and `data/lfs/manifest.json` are written by LFS.
 
 ## 1A. LPS — annual source acquisition and factual evidence
 
@@ -64,7 +113,7 @@ data/lps/positions.csv
 
 Each record retains investor identity. A Position is identified by `Investor + Folio + ISIN + Slice`. The physical holding is the first three parts. The opening book is `slice-1`.
 
-Run one import per investor from the repository root. The investor name is the filename prefix before `_CAS`, for example `Amma` and `Appanna`. The runner replaces that investor's transactions, reconstructs unit balances, and keeps existing Purpose attribution. It does not fetch NAV or write market value. Do not empty `positions.csv` before import. The password is entered at the prompt and is not stored. `--as-of` is recorded on the import; pricing is the next command.
+Run one import per investor from the repository root. The investor name is the filename prefix before `_CAS`, for example `Amma` and `Appanna`. The runner replaces that investor's transactions and reconstructs unit balances. It carries existing Purpose attribution by exact Position ID, but currently reconstructs primary slices only. If the book already has multiple accepted slices per physical holding, back up and stop for explicit reconciliation rather than assume that import preserves those slices. Full slice-preserving CAS import is a pending engineering increment. It does not fetch NAV or write market value. Do not empty `positions.csv` before import. The password is entered at the prompt and is not stored. `--as-of` is recorded on the import; pricing is the next command.
 
 ```bash
 python -m lps.cas_import.runner input/<Investor>_CAS_<range>.pdf --investor <Investor> --as-of YYYY-MM-DD
@@ -114,7 +163,7 @@ Review:
 data/lfs/purpose.csv
 ```
 
-Purpose values, targets, SIPs and dates are human-controlled inputs. LFS does not infer or invent them.
+The file contains `name,due,desired,monthly_plan`; actual capital is derived from LPS, not a human-editable factual value. Review Purpose identity, target, due date and intended monthly funding. A target or horizon change belongs before LFS formation; do not make it a staging lever.
 
 ---
 
@@ -148,12 +197,7 @@ Do not treat TARGET as part of this production run. TARGET is derived after the 
 
 A normal annual review does not require deleting `output/`; valid checkpoints are reused automatically.
 
-A deliberate clean rebuild, when genuinely required, is:
-
-```bash
-rm -rf output/*
-python -m lfs.runner --as-of YYYY-MM-DD
-```
+Do not blindly clear `output/`: it also contains dated Purpose Staging history and human decisions. A normal retry at the same as-of may reuse valid checkpoints. Inspect the failed stage and its logs first; if a clean rebuild is genuinely required, privately archive the existing output and review state before deliberately moving the affected generated evidence aside. Never rerun LFS against changed Purpose inputs in the middle of a staging session and treat the old review as still valid.
 
 ---
 
@@ -174,7 +218,9 @@ Confirm:
 
 If anything is missing or unexpected, stop. Do not edit generated output to make the review continue.
 
-The FINAL result is an analytical decision. It is **not** evidence of the family's actual holdings.
+Also inspect `data/lfs/purpose_summaries.csv` for exactly one winner per intended Purpose and a single matching `as_of`. A selected-purpose diagnostic run is not an annual whole-family FINAL sweep. A `singleton_survivor` is a valid selection; absent comparative diagnostics are expected in that case.
+
+The FINAL result is an analytical decision. It is **not** evidence of the family's actual holdings. Once staging begins, keep FINAL frozen. If the source Positions, Purpose targets or FINAL evidence must change, stop and deliberately start a new reviewed session; preserve the old one first.
 
 ---
 
@@ -209,7 +255,7 @@ achievability_latest.csv
 staging_state.json
 ```
 
-The authoritative `data/lfs/purpose.csv` is not changed by INIT. `staging.log` is a forensic log.
+The authoritative `data/lfs/purpose.csv` is not changed by INIT. `staging.log` is a forensic log. INIT prepares a whole-family review, next-turn CSV and immutable baseline snapshot. Repeating INIT for the same date is refused to protect the accumulated review. Use `python -m lfs.review_runner review --as-of YYYY-MM-DD` to inspect or recover the completed turn without replaying it.
 
 Purpose Staging does not alter FUND, TEAM, COMPOSITION, MISSION, FINAL, or the selected FINAL Composition.
 
@@ -232,7 +278,7 @@ Use the current staging header:
 purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct
 ```
 
-Blank fields mean unchanged.
+Blank `value` and `monthly_plan` mean unchanged. Blank acquisition percentages mean zero acquisition in this turn. `value` and `monthly_plan` are absolute revised amounts, not signed deltas. Negative numbers and direct increases are rejected; increases are funded by the common pools.
 
 Example:
 
@@ -269,9 +315,12 @@ Changing `desired` or the horizon is outside the staging lever set; such a chang
 
 # 7. MANUAL CHECKPOINT — inspect every turn
 
-After every turn, inspect:
+After every turn, the runner prepares a fresh whole-family review, the change since the prior turn, an editable next-turn template, and an immutable snapshot under `simulations/turn_NNN/`. It prints the paths and outstanding pools. If presentation fails after a successful financial turn, use `review` to finish the presentation; do not repeat the financial turn. Existing completed snapshots are never overwritten. Inspect:
 
 ```text
+output/purpose_staging/YYYY-MM-DD/purpose_review_latest.csv
+output/purpose_staging/YYYY-MM-DD/purpose_review_delta_latest.csv
+output/purpose_staging/YYYY-MM-DD/simulation_input_latest.csv
 output/purpose_staging/YYYY-MM-DD/purposes_staged.csv
 output/purpose_staging/YYYY-MM-DD/reconciliation_ledger.csv
 output/purpose_staging/YYYY-MM-DD/achievability_latest.csv
@@ -303,6 +352,55 @@ review → turn → inspect → review → turn → inspect → …
 
 There is no automatic Purpose-priority decision.
 
+## 7A. Worked review loop, including reversal
+
+Use illustrative Purposes A and B (replace with actual names). Suppose INIT shows A=₹20,00,000 and B=₹10,00,000, with monthly SIP A=₹20,000 and B=₹10,000. The following are three separate inputs, not one combined file.
+
+Turn 1: release ₹5,00,000 and ₹5,000/month from A; assign both to B.
+
+```csv
+purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct
+A,1500000,15000,,
+B,,,100,100
+```
+
+Turn 2: release another ₹3,00,000 and ₹2,000/month from A; assign both to B.
+
+```csv
+purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct
+A,1200000,13000,,
+B,,,100,100
+```
+
+Turn 3: after inspecting the Achievability changes, decide that Turn 1 was preferable. Release the second transfer from B and assign it back to A.
+
+```csv
+purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct
+B,1500000,15000,,
+A,,,100,100
+```
+
+| Completed revision | A capital | B capital | A SIP/month | B SIP/month |
+|---|---:|---:|---:|---:|
+| INIT | 20,00,000 | 10,00,000 | 20,000 | 10,000 |
+| 1 | 15,00,000 | 15,00,000 | 15,000 | 15,000 |
+| 2 | 12,00,000 | 18,00,000 | 13,000 | 17,000 |
+| 3 | 15,00,000 | 15,00,000 | 15,000 | 15,000 |
+
+After each edit, run `python -m lfs.review_runner turn --as-of "$AS_OF" --input "output/purpose_staging/$AS_OF/simulation_input_latest.csv"`. Inspect the entire family, not just the edited Purposes. The runner updates the template for the next turn and preserves the exact submitted input in the immutable snapshot. An untouched Purpose is still present in the whole-family review.
+
+When pools are partially unallocated, balances carry forward. Acquisition percentages share the pool at the start of that acquisition phase (after releases), rather than being applied to a shrinking balance. If you wish to restore an earlier allocation, read its `simulations/turn_NNN/purposes_staged.csv` and `staging_state.json`, compare with the latest, release excess from current recipients and acquire the required shares of each available pool. Inspect the resulting amounts and correct any residual through another turn. Do not overwrite the working files with the earlier snapshot. There is deliberately no automatic restore-by-turn command: for an annual exercise the human-approved compensating turn is sufficient, preserves the history and avoids additional implementation complexity. Turn 3 above achieves the same financial state as Turn 1, but both Turn 2 and Turn 3 remain in the history.
+
+## 7B. Read the consequences before choosing another turn
+
+Open `purpose_review_latest.csv` to inspect the latest capital, target, monthly funding, frozen selected formation, required annual return and status for each Purpose. Open `purpose_review_delta_latest.csv` to compare the preceding completed turn with the latest. `required_annual_return` is a fraction (0.10 means 10%); `required_return_change_pp` is already in percentage points (0.10 to 0.12 is +2 percentage points). A lower required return generally means lower funding pressure for the same goal; it does not guarantee success. Open-ended goals may have no applicable required return. A status change to beyond observed terrain is information for the reviewer, not an automatic change of FINAL or Purpose priority.
+
+Use the state file to verify both pools and working revision. Empty pools permit commit but do not force it; continue experimenting until satisfied. Each snapshot includes the staged state, cumulative ledger, evidence, state marker and human-facing comparison; turn 0 is a baseline. The runtime snapshots are not automatically part of the annual Git archive. Preserve them privately before deleting output.
+
+## 7C. Stop, resume and recover
+
+At any point before COMMIT, you can stop for the day. Keep the dated workspace and unchanged upstream evidence. To continue, run `python -m lfs.review_runner review --as-of "$AS_OF"`, inspect the latest completed revision, then edit the next-turn template. Never call INIT to resume. If the financial turn succeeded but presentation failed, review regenerates the missing presentation without replaying the financial decision. If a failure occurred during the financial state write itself, inspect state, inputs and ledger against the previous immutable snapshot; automatic recovery of a partial financial write is not guaranteed. Do not run TURN again blindly. A deliberately fresh session for the same date requires preserving the complete old workspace and moving it aside first; do not delete it.
+
 ---
 
 # 8. Commit Purpose Staging
@@ -325,7 +423,7 @@ Before promotion, the authoritative Purpose file is backed up as:
 purposes_before_commit.csv
 ```
 
-The committed intent fields are promoted to `data/lfs/purpose.csv`. The reviewed allocation is separately published to `data/lfs/reviewed_capital.json`, with as-of, revision, source hashes, reviewed paise amounts and exact TARGET values. It survives clearing `output/` and is included in the annual Git snapshot. LPS Positions are not changed. If publication is interrupted and marked PREPARING, LTS refuses to run; inspect the backup and working revision, restore the pre-commit intent if needed and repeat the review rather than treating a partial commit as authoritative.
+The committed intent fields (name, due, desired, monthly_plan) are promoted to `data/lfs/purpose.csv`. The separately persisted `data/lfs/reviewed_capital.json` contains reviewed capital, exact reconciled TARGET amounts, as-of, working revision and source hashes. It survives clearing output and is part of the annual reviewed data. No LPS holdings are changed by this commit. A publication marked PREPARING is incomplete and LTS refuses to consume it. Inspect the backup and working revision; restore the pre-commit intent if needed and deliberately repeat review. Do not bypass the incomplete publication.
 
 A non-zero pool blocks the commit. This prevents an incomplete redistribution from silently becoming authoritative.
 
@@ -336,8 +434,8 @@ A non-zero pool blocks the commit. This prevents an incomplete redistribution fr
 Confirm:
 
 - staging state is `COMMITTED`;
-- `data/lfs/purpose.csv` contains the intended state;
-- `data/lfs/reviewed_capital.json` is COMMITTED with the same as-of and revision; and
+- `data/lfs/purpose.csv` contains the intended state; and
+- `data/lfs/reviewed_capital.json` is COMMITTED and has the matching as-of and working revision; and
 - `purposes_before_commit.csv` exists in the staging workspace.
 
 ---
@@ -371,13 +469,13 @@ Do not archive generated runtime material such as:
 - `staging.log`;
 - runtime contents under `output/`.
 
-The durable annual state is reviewed authoritative input plus structured review evidence under `data/`.
+The durable annual state is reviewed authoritative input plus structured review evidence under `data/`. The full per-turn snapshots currently remain under ignored `output/`; copy the dated staging directory to private annual archival storage, with the date and code revision, if you want the complete human decision trail next year. Do not commit raw personal statements or automatically add the whole workspace.
 
 ---
 
 # 11. CURRENT → TARGET
 
-For new reviews, LTS requires the committed reviewed-capital publication. A missing publication is an error. For an older archive that predates this contract, `python -m lts.runner --legacy-current-capital` explicitly selects unchanged factual CURRENT allocation **only when no publication exists**. Never use this option to bypass a missing new review. A stale or incomplete publication is rejected even with the flag.
+For new reviews, LTS requires a valid committed reviewed-capital publication. A missing or stale publication is an error. For a historical archive predating FUN-001, the explicit command `python -m lts.runner --as-of YYYY-MM-DD --legacy-current-capital` permits replay using unchanged factual CURRENT capital only when the publication is absent. Never use this flag to bypass a new review; a stale or incomplete publication is rejected even with the flag.
 
 **Stop the annual-review workflow here before beginning transition analysis.** The CURRENT → TARGET stage is deliberately separate from LFS-Main and Purpose Staging.
 
@@ -429,9 +527,9 @@ data/lts/manifest.json
 data/lps/transition_manifest.json
 ```
 
-The plan uses the market values already stored on `data/lps/positions.csv`. Availability reprices those units from the NAV files as of the LFS date. If those dates differ, the two totals will not match. Revalue with `python -m lps.runner --as-of` at the LFS date, then run LTS again.
+The plan uses market values already stored on `data/lps/positions.csv`; confirm the book was valued on the same annual boundary as FINAL. If the observation dates or source evidence differ, stop and repair the upstream state and review before generating a new plan. Do not reprice after a reviewed commit and then silently reuse a stale decision. Do not rerun LTS over an outstanding manifest without deliberate review.
 
-The artifacts are a human review plan. They do not place transactions.
+The artifacts are a human review plan. They do not place transactions. Check that the materialized slices conserve units for each physical holding and total value across the family, that retained holdings do not change physical identity, that no locked portion is proposed for redemption, and that the playbook and transition manifest agree. Inspect any tax preflight report and its limitations. Review pending orders before approving a new plan. Do not assume the proposed target units of a different fund are established facts.
 
 Source evidence still limits what LTS may conclude. Inspect what the statement genuinely provides for:
 
@@ -462,14 +560,14 @@ data/lps/positions.csv + transactions + NAV
         ↓
 Economic CURRENT at the shared as-of
         ↓
-data/lfs/purpose_summaries.csv weights × Purpose capital
+data/lfs/purpose_summaries.csv weights × committed reviewed TARGET capital
         ↓
 RETAIN / REDEEM / REDEEM_LOCKED / INVEST
         ↓
 materialized slices for human review
 ```
 
-`RETAIN` keeps capital already in the same Purpose and the same ISIN. The rest of a FINAL weight is funded by `INVEST` inside that Purpose. Locked ELSS lots stay explicit.
+`RETAIN` preserves the physical Investor, Folio and ISIN, even if the proposed Purpose changes. LTS may split one holding into multiple Purpose-bearing Slices without requiring a sale. The proposal is not yet a factual LPS attribution. Locked ELSS and equity STCG lots remain subject to the existing lock rules. Existing chosen holdings are retained under the cascade rules; necessary external redemptions/reinvestments are separate from internal reattribution.
 
 ELSS lock-in is already classified. Acquisition-date tax consequences, STCG/LTCG labels, exit loads, transaction costs, liquidity, minimum transaction constraints, and SIP/STP/SWP sequencing stay unused until the source evidence supports them.
 
@@ -502,6 +600,8 @@ python -m lps.runner --as-of YYYY-MM-DD
 ```
 
 Each mapped order changes from `PENDING` to `SETTLED`. `settled_at` becomes `settled_date`. The placeholder `target_folio` becomes `actual_folio`. The order stores `settled_units` and `settled_amount`. The match is the order id. Leave a row out until that trade has actually settled. CAS import remains the path that writes the raw transaction ledger.
+
+**Reconciliation caution:** This is the currently implemented settlement metadata operation, not proof that every accepted Slice or actual purchase was promoted into factual Positions. Subsequent source imports and redemption matching have known multi-slice and source/target-unit limitations. Before running the subsequent-CAS reconciliation on a changed book, keep a private backup and review the pending orders, observed transactions and units; stop on discrepancies. Immediate retained attribution promotion and the human ambiguity-resolution loop are agreed future increments. Do not create fictitious transactions or treat placeholder folios as established holdings.
 
 ---
 
@@ -607,11 +707,15 @@ PURPOSE STAGING
 [ ] Run staging turn
     python -m lfs.review_runner turn --as-of YYYY-MM-DD --input turn.csv
 [ ] CHECKPOINT: inspect staged state, ledger, pools, Achievability
-[ ] Repeat turns until satisfied
+[ ] Repeat turns until satisfied; reverse a decision via a compensating turn if desired
+[ ] To resume presentation without a financial turn:
+    python -m lfs.review_runner review --as-of YYYY-MM-DD
 [ ] CHECKPOINT: capital pool = 0; SIP pool = 0
 [ ] Commit Purpose Staging
     python -m lfs.review_runner commit --as-of YYYY-MM-DD
 [ ] CHECKPOINT: confirm authoritative Purpose state + backup
+[ ] Confirm reviewed_capital.json is COMMITTED with the correct as-of and revision
+[ ] Privately preserve dated per-turn review history
 
 HISTORICAL MEMORY
 [ ] Review intended annual data/ changes
@@ -626,8 +730,7 @@ CURRENT → TARGET
 [ ] Confirm LPS, LFS, and LTS share one as-of date
 [ ] Run LTS
     python -m lts.runner --as-of YYYY-MM-DD
-[ ] Reconcile the new manifest
-    python -m lps.runner --as-of YYYY-MM-DD
+[ ] Review the new manifest without fabricating settlement evidence
 [ ] CHECKPOINT: manifest is balanced and availability matches position market value
 [ ] Review the execution playbook, materialized slices, cascade review, and tax preflight
 [ ] CHECKPOINT: each reinvestment folio is one investor, one purpose, and one ISIN
@@ -635,7 +738,7 @@ CURRENT → TARGET
 [ ] Place the trades at the AMC
 [ ] Record each settlement in data/lps/settlement_mapping.csv
     order_id,actual_folio,actual_units,actual_amount,settled_date
-[ ] Apply the settlement map
+[ ] Back up and review subsequent source evidence; resolve known reconciliation limitations before applying the settlement map
     python -m lps.runner --as-of YYYY-MM-DD
 [ ] CHECKPOINT: mapped orders are SETTLED and the placeholder folio is the AMC folio
 ```

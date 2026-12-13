@@ -28,7 +28,7 @@ python -m lps.cas_import.runner input/<Investor>_CAS_<range>.pdf --investor <Inv
 python -m lps.runner --as-of 2026-09-30
 python -m lfs.runner --as-of 2026-09-30
 python -m lfs.review_runner init --as-of 2026-09-30
-# Complete human review turns if needed, then explicitly commit:
+# Complete and inspect human review turns as needed (see HowTo).
 python -m lfs.review_runner commit --as-of 2026-09-30
 python -m lts.runner --as-of 2026-09-30
 ```
@@ -38,16 +38,16 @@ python -m lts.runner --as-of 2026-09-30
 | `python -m lps.cas_import.runner` | Statement import. Writes transactions and unit balances. Keeps Purpose. Does not price the book. |
 | `python -m lps.runner` | NAV from mfapi.in, then `market value = units × NAV`, then settlement of `data/lps/transition_manifest.json` from `data/lps/settlement_mapping.csv`. |
 | `python -m lfs.runner` | MISSION, then FINAL. Reads `data/lfs/purpose.csv`. |
-| `python -m lfs.review_runner` | Purpose Staging. `init`, `turn`, and `commit`; publishes `data/lfs/reviewed_capital.json` after explicit approval. |
-| `python -m lts.runner` | Validates committed reviewed capital, runs the tax-lock cascade, writes the execution playbook and transition manifest. |
+| `python -m lfs.review_runner` | Purpose Staging. `init`, `turn`, `review`, and `commit`; publishes reviewed capital after explicit approval. |
+| `python -m lts.runner` | Validates committed reviewed capital, runs the tax-lock cascade, writes the playbook and transition manifest. |
 
-`lps.runner` prints the valuation date it was given. It also prints the as-of on the transition manifest when that file is present. Reinvestment orders use one folio per investor, purpose, and fund (`NEW_FOLIO_<INVESTOR>_<PURPOSE>_<ISIN_SUFFIX>` until the AMC folio is known). After you execute a trade, record it in `data/lps/settlement_mapping.csv` and run `lps.runner` again. The operating steps are in `docs/Lakshya_HowTo.md`.
+`lps.runner` prints the valuation date it was given. It also prints the as-of on the transition manifest when that file is present. Reinvestment orders use one folio per investor, purpose, and fund (`NEW_FOLIO_<INVESTOR>_<PURPOSE>_<ISIN_SUFFIX>` until the AMC folio is known). After you execute a trade, record it in `data/lps/settlement_mapping.csv` and run `lps.runner` again. Use the [annual operator runbook](docs/Lakshya_HowTo.md) for the complete runner sequence, mandatory human checkpoints, multi-turn review and compensating reversals, recovery, and known capability boundaries. Do not treat the short command list as an unattended script.
 
 ```bash
 pytest python/tests/
 ```
 
-For replay of a pre-reviewed-capital archive with no publication, LTS requires the explicit `--legacy-current-capital` option; see the HowTo. The recorded v1.0.0 sweep passed 409 tests. Packages are `python/core/`, `python/lps/` (`cas_import/`, `nav_engine/`, `valuator/`), `python/lfs/` (including `python/lfs/purpose_staging/`), and `python/lts/`.
+The v1.0.0 sweep passed 409 tests. Packages are `python/core/`, `python/lps/` (`cas_import/`, `nav_engine/`, `valuator/`), `python/lfs/` (including `python/lfs/purpose_staging/`), and `python/lts/`.
 
 Operating steps: `docs/Lakshya_HowTo.md`. Release record: `docs/Lakshya_Current_Status.md`. Architecture: `docs/Lakshya_Architecture.md`. Domain model: `docs/Lakshya_Domain_Model.md`. Sequence: `docs/Lakshya_Pipeline_Sequence.md`.
 

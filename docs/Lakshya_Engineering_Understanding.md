@@ -172,3 +172,32 @@ The engineering objective is to preserve intent, challenge implementation, and e
 ### FUN-001 implementation record
 
 The new `data/lfs/reviewed_capital.json` publication preserves the reviewed capital in cents and exact reconciled TARGET allocation, along with the as-of, revision and Position, intent and FINAL hashes. LTS validates this input before constructing formation intent. No-op reviews preserve exact CURRENT amounts; transfers carry each Purpose's sub-cent valuation remainder, and a fully released Purpose receives exactly zero. Cumulative cent-rounded acquisitions conserve the staging pool. A PREPARING publication blocks LTS after an interrupted commit; recovery is deliberate, not automatic. Legacy archives require an explicit CLI opt-in if the publication is absent. Stale publications never fall back. Existing FINAL winners and lot-lock/cascade rules are unchanged. Later promotion of retained Purpose attribution and transition-manifest lifecycle remain separate investigations.
+
+## 7. Owner-confirmed decisions for subsequent increments (2026-12-13)
+
+These decisions extend the rationale without claiming the planned features are implemented.
+
+| Decision | Intent |
+|---|---|
+| AD-004–006 | Freeze FINAL during staging; human alone chooses relative Purpose funding priorities; show the consequences of every completed turn. |
+| AD-007–009 | Admit explicitly declared additional lump-sum and monthly resources via existing common pools, including zero; new funding is intent, not LPS wealth. LTS should produce separate existing-portfolio transition, additional lump-sum and future SIP plans. |
+| AD-010/011 | Both new lump-sum and monthly SIP investments follow 50:50 funding between Amma and Appanna. Prefer Purpose-dedicated folios for new investments; use proposal placeholders for not-yet-established folios. |
+| AD-012–014 | Annual allocation treats the existing family book as one kitty without historic Slice constraints. Between annual reviews preserve accepted Slices; promote purely internal reattribution by explicit human acceptance, with observed physical units unchanged. Ambiguous subsequent physical evidence requires human reconciliation. |
+| AD-015 | Preserve turn history and reverse decisions through ordinary compensating release/acquisition turns. No automatic restore command: annual manual effort is preferable to additional complexity. |
+
+### Increment register
+
+- [x] 01 — Systemic knowledge and singleton FINAL (PR #8).
+- [x] 02 — Reviewer experience, immutable turns, comparisons and annual operator runbook (PR #10).
+- [ ] 03 — Reviewed existing-capital handoff (PR #9; pending combined validation and human merge).
+- [ ] 04 — Additional resource introduction and accounting.
+- [ ] 05 — New lump-sum investment line items with prospective folio identities.
+- [ ] 06 — Monthly SIP line items with Purpose-dedicated folios and 50:50 Investor funding.
+- [ ] 07 — Retained Slice attribution promotion.
+- [ ] 08 — Preserve accepted Slices through routine CAS imports.
+- [ ] 09 — Physical settlement lifecycle and replay safety.
+- [ ] 10 — Human reconciliation of ambiguous observations.
+- [ ] 11 — Remaining technical and functional debts in section 6.
+- [ ] 12 — Resilience-led decomposition and simplification.
+
+Preserve the full turn history privately as described in the operator runbook. Each increment must update the applicable techno-functional contracts and the annual operating procedure. The runbook must not promise future functionality as current behaviour.
