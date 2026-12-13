@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Sequence
 
 from lps.positions import Position, PositionId, reconstruct_positions
+from lps.attribution_review import accepted_allocation, review_rows
 from lps.transactions import Transaction
 
 
@@ -26,9 +27,16 @@ def _unit_events(transactions: Sequence[Transaction]) -> dict:
     return events
 
 
+class SharedAttributionRequired(ValueError):
+    def __init__(self, reviews):
+        self.reviews = reviews
+        super().__init__("Human reconciliation required for changed shared holdings; CAS replacement has not been applied: " + "; ".join("|".join(key) for key in reviews))
+
+
 def preserve_investor_slices(
     existing: Sequence[Position], investor: str,
     prior_transactions: Sequence[Transaction], incoming_transactions: Sequence[Transaction],
+    *, allocations=None, purposes=None,
 ) -> tuple[list[Position], list[tuple[str, str, str]]]:
     """Reconstruct factual totals and carry only unambiguous attribution.
 
@@ -61,7 +69,9 @@ def preserve_investor_slices(
                   for key, group in groups.items() if any(p.units for p in group)}:
         raise ValueError("Existing Position units do not match the prior Transaction ledger; reconcile before CAS replacement.")
     rebuilt = []
-    ambiguous = []
+    ambiguous = {}
+    allocations = allocations or {}
+    used = set()
     for key in sorted(set(groups) | set(observed)):
         group = sorted(groups.get(key, []), key=lambda p: p.id.slice)
         incoming = observed.get(key)
@@ -82,13 +92,15 @@ def preserve_investor_slices(
             if units != sum((p.units for p in group), Decimal(0)):
                 raise ValueError(f"Shared holding units do not conserve for {key}.")
             rebuilt.extend(Position(p.id, p.units, purpose=p.purpose) for p in group)
+        elif key in allocations:
+            rebuilt.extend(accepted_allocation(key, allocations[key], old, incoming_transactions, purposes or set()))
+            used.add(key)
         else:
-            ambiguous.append(key)
+            ambiguous[key] = review_rows(key, old, incoming_transactions)
     if ambiguous:
-        raise ValueError(
-            "Human reconciliation required for changed shared holdings; "
-            "CAS replacement has not been applied: " + "; ".join("|".join(key) for key in ambiguous)
-        )
+        raise SharedAttributionRequired(ambiguous)
+    if set(allocations) != used:
+        raise ValueError("Attribution rows must address changed shared holdings of this Investor only.")
     family = [p for p in existing if p.id.investor != investor] + rebuilt
     unassigned = sorted({physical_key(p) for p in rebuilt if p.units and not p.purpose})
     return family, unassigned
