@@ -384,8 +384,10 @@ def write_transition_manifest(
                 f"{playbook_path} is missing columns: {', '.join(missing)}"
             )
         for index, row in enumerate(reader, start=1):
+            if "order_id" in (reader.fieldnames or ()) and row["order_id"] != f"ORD-{index:03d}":
+                raise ValueError("Playbook order ID does not match the canonical sequence.")
             orders.append({
-                "order_id": f"ORD-{index:03d}",
+                "order_id": row.get("order_id") or f"ORD-{index:03d}",
                 "source_investor": row["source_investor"],
                 "source_folio": row["source_folio"],
                 "source_isin": row["source_isin"],

@@ -68,8 +68,15 @@ def run(as_of: date) -> None:
     print(f"  Market value: {book}")
     print("Transition orders")
     print(f"  Pending: {result.pending}")
-    print(f"  Redemption observed, awaiting purchase: {result.fulfilled}")
-    print(f"  Both physical legs observed: {result.settled}")
+    print(f"  Partially redeemed: {result.partial}")
+    print(f"  Fully redeemed, awaiting explicit closure: {result.fulfilled}")
+    print(f"  Execution closed: {result.settled}")
+    for row in result.progress:
+        print(f"  {row['order_id']}: redeemed {row['redeemed_units']}/{row['planned_units']} units; "
+              f"remaining {row['remaining_units']}; purchased {row['purchased_units']} units; "
+              f"recorded redemption {row['recorded_redemption_amount']} "
+              f"({row['redemption_amount_basis']}), purchase {row['recorded_purchase_amount']}, "
+              f"difference {row['recorded_amount_difference']}")
     for issue in result.unresolved:
         print(f"  Unresolved: {issue}")
     print(f"Last reconciliation as of: {result.as_of if result.manifest_present else 'unavailable'}")

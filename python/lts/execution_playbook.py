@@ -34,6 +34,7 @@ SLICE_FIELDS = (
 )
 
 PLAYBOOK_FIELDS = (
+    "order_id",
     "source_investor",
     "source_folio",
     "source_isin",
@@ -192,8 +193,9 @@ def export_execution_playbook_csv(rows: Sequence[ExecutionPlaybookRow]) -> str:
     output = StringIO(newline="")
     writer = csv.writer(output, lineterminator="\n")
     writer.writerow(PLAYBOOK_FIELDS)
-    for row in rows:
+    for index, row in enumerate(rows, start=1):
         writer.writerow([
+            f"ORD-{index:03d}",
             row.source_investor,
             row.source_folio,
             row.source_isin,
@@ -224,7 +226,7 @@ def format_redemption_summary(rows: Sequence[ExecutionPlaybookRow]) -> str:
 
     lines = ["Unit-based redemption orders ready for sign-off:"]
     current_holding: tuple[str, str, str] | None = None
-    for row in redemptions:
+    for index, row in enumerate(redemptions, start=1):
         key = (row.source_investor, row.source_folio, row.source_isin)
         if key != current_holding:
             current_holding = key
@@ -234,7 +236,7 @@ def format_redemption_summary(rows: Sequence[ExecutionPlaybookRow]) -> str:
                 f"{_format_percent(holding_pct[key])}% of the folio"
             )
         lines.append(
-            f"  {_format_units(row.units_to_redeem)} units | "
+            f"  ORD-{index:03d} | {_format_units(row.units_to_redeem)} units | "
             f"{_format_percent(row.pct_of_folio_holding)}% | "
             f"-> {row.target_investor} {row.target_folio} {row.target_isin} "
             f"{row.target_slice} {row.purpose}"
