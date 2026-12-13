@@ -77,7 +77,8 @@ def _decimal_text(value: Decimal | None) -> str | None:
         return None
     if not value.is_finite():
         raise ValueError("Non-finite Transaction evidence.")
-    return format(value.normalize(), "f") if value else "0"
+    raw = format(value, "f")
+    return raw.rstrip("0").rstrip(".") if "." in raw and value else (raw if value else "0")
 
 
 def _evidence(transaction: Transaction) -> dict:

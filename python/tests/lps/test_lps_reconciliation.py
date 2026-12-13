@@ -1,221 +1,151 @@
 import json
 from datetime import date
-from decimal import Decimal
 
-from lps.position_persistence import read_positions
-from lps.positions import PositionId
+import pytest
+
 from lps.reconciliation import reconcile
 
-
-POSITIONS = """investor,folio,isin,slice,units,nav,market_value,purpose
-Amma,F1,SRC,slice-1,100,2,200,Retirement
-Amma,F2,TGT,slice-1,10,5,50,Edu_B
-"""
-
-TRANSACTIONS = """transaction_date,event_type,investor,folio,isin,units,amount,price,source_description
-2026-09-06,Redemption,Amma,F1,SRC,-25,-50,2,On the boundary
-2026-09-07,Purchase,Amma,F1,SRC,25,50,2,Not a redemption
-2026-09-07,Redemption,Amma,F1,SRC,-25,-50,2,Matched redemption
-2026-09-08,Redemption,Amma,F1,OTHER,-25,-50,2,Different holding
-"""
+HEADER = "transaction_date,event_type,investor,folio,isin,units,amount,price,source_description\n"
+POSITION_HEADER = "investor,folio,isin,slice,units,nav,market_value,purpose\n"
+OPENING = "2026-01-01,Purchase,Amma,F1,SRC,100,50000,500,opening\n"
+REDEMPTION = "2026-09-07,Redemption,Amma,F1,SRC,-25,-12500,500,sale\n"
+PURCHASE = "2026-09-08,Purchase,Appanna,ACTUAL,TGT,62.4,12480,200,allotment\n"
+SOURCE = "Amma,F1,SRC,slice-1,75,500,37500,A\n"
+TARGET = "Appanna,ACTUAL,TGT,slice-1,62.4,200,12480,\n"
 
 
-def _manifest(orders):
+def order(**overrides):
     return {
-        "as_of": "2026-09-06",
-        "manifest_id": "MAN-2026-09-06-01",
-        "contract_version": 7,
-        "orders": orders,
+        "order_id": "ORD-001", "source_investor": "Amma", "source_folio": "F1",
+        "source_isin": "SRC", "units_to_redeem": "25", "target_investor": "Appanna",
+        "target_folio": "NEW_FOLIO_Appanna_B_TGT", "target_isin": "TGT",
+        "target_slice": "slice-1", "purpose": "B", "status": "PENDING", "settled_at": None,
+        **overrides,
     }
 
 
-def _order(**overrides):
-    order = {
-        "order_id": "ORD-001",
-        "source_investor": "Amma",
-        "source_folio": "F1",
-        "source_isin": "SRC",
-        "units_to_redeem": "25",
-        "target_investor": "Amma",
-        "target_folio": "F2",
-        "target_isin": "TGT",
-        "target_slice": "slice-4",
-        "purpose": "Marriage",
-        "status": "PENDING",
-        "settled_at": None,
-    }
-    order.update(overrides)
-    return order
+def book(tmp_path, *, orders=None, transactions=OPENING+REDEMPTION, positions=SOURCE):
+    manifest, ledger, positions_path = (tmp_path/n for n in
+        ("transition_manifest.json", "transactions.csv", "positions.csv"))
+    manifest.write_text(json.dumps({"as_of": "2026-09-06", "manifest_id": "MAN-test",
+                                   "contract_version": 10, "orders": [order()] if orders is None else orders}))
+    ledger.write_text(HEADER + transactions)
+    positions_path.write_text(POSITION_HEADER + positions)
+    return dict(manifest_path=manifest, transactions_path=ledger, positions_path=positions_path)
 
 
-def _write_book(tmp_path, orders, transactions=TRANSACTIONS, positions=POSITIONS):
-    manifest = tmp_path / "transition_manifest.json"
-    manifest.write_text(json.dumps(_manifest(orders), indent=2) + "\n", encoding="utf-8")
-    (tmp_path / "transactions.csv").write_text(transactions, encoding="utf-8")
-    positions_path = tmp_path / "positions.csv"
-    positions_path.write_text(positions, encoding="utf-8")
-    return manifest, positions_path
+def saved(paths):
+    return json.loads(paths["manifest_path"].read_text())["orders"]
 
 
-def test_missing_manifest_leaves_positions_untouched(tmp_path):
-    positions = tmp_path / "positions.csv"
-    positions.write_text(POSITIONS, encoding="utf-8")
-    before = positions.read_bytes()
-
-    result = reconcile(
-        manifest_path=tmp_path / "missing.json",
-        transactions_path=tmp_path / "transactions.csv",
-        positions_path=positions,
-    )
-
-    assert result.manifest_present is False
-    assert positions.read_bytes() == before
+def mapping(tmp_path, rows="ORD-001,ACTUAL,62.4,12480,2026-09-08\n"):
+    p = tmp_path/"settlement_mapping.csv"
+    p.write_text("order_id,actual_folio,actual_units,actual_amount,settled_date\n"+rows)
+    return p
 
 
-def test_pending_order_without_a_later_redemption_does_not_change_positions(tmp_path):
-    manifest, positions = _write_book(tmp_path, [_order(units_to_redeem="999")])
-    before_positions = positions.read_bytes()
-    before_manifest = manifest.read_bytes()
-
-    result = reconcile(
-        manifest_path=manifest,
-        transactions_path=tmp_path / "transactions.csv",
-        positions_path=positions,
-    )
-
-    assert result.fulfilled_this_run == 0
-    assert result.pending == 1
-    assert result.positions_changed is False
-    assert positions.read_bytes() == before_positions
-    assert manifest.read_bytes() == before_manifest
-    assert json.loads(manifest.read_text(encoding="utf-8"))["orders"][0]["status"] == "PENDING"
+def test_missing_manifest(tmp_path):
+    assert not reconcile(manifest_path=tmp_path/"missing").manifest_present
 
 
-def test_exact_redemption_fulfills_order_and_moves_units(tmp_path):
-    manifest, positions = _write_book(
-        tmp_path,
-        [_order(), _order(order_id="ORD-002", units_to_redeem="7")],
-    )
-
-    result = reconcile(
-        manifest_path=manifest,
-        transactions_path=tmp_path / "transactions.csv",
-        positions_path=positions,
-    )
-
-    assert result.fulfilled_this_run == 1
-    assert result.pending == 1
-    assert result.fulfilled == 1
-    assert result.positions_changed is True
-    document = json.loads(manifest.read_text(encoding="utf-8"))
-    fulfilled, pending = document["orders"]
-    assert fulfilled["status"] == "FULFILLED"
-    assert fulfilled["settled_at"] == "2026-09-07"
-    assert pending["status"] == "PENDING"
-    assert pending["settled_at"] is None
-
-    book = {position.id: position for position in read_positions(positions)}
-    source = book[PositionId("Amma", "F1", "SRC", "slice-1")]
-    existing_target = book[PositionId("Amma", "F2", "TGT", "slice-1")]
-    credited = book[PositionId("Amma", "F2", "TGT", "slice-4")]
-    assert source.units == Decimal("75")
-    assert source.market_value == Decimal("150")
-    assert source.purpose == "Retirement"
-    assert existing_target.units == Decimal("10")
-    assert credited.units == Decimal("25")
-    assert credited.purpose == "Marriage"
-    assert credited.nav is None
-    assert date.fromisoformat(fulfilled["settled_at"]) == date(2026, 9, 7)
+def test_redemption_observed_without_second_debit_or_fabricated_purchase(tmp_path):
+    paths = book(tmp_path)
+    before = [paths[k].read_bytes() for k in ("positions_path", "transactions_path")]
+    result = reconcile(**paths)
+    assert result.fulfilled == result.fulfilled_this_run == 1
+    assert result.settled == 0 and not result.positions_changed
+    assert saved(paths)[0]["redemption_evidence"]["units"] == "-25"
+    assert "purchase_evidence" not in saved(paths)[0]
+    assert before == [paths[k].read_bytes() for k in ("positions_path", "transactions_path")]
+    manifest = paths["manifest_path"].read_bytes()
+    assert reconcile(**paths).fulfilled_this_run == 0
+    assert paths["manifest_path"].read_bytes() == manifest
 
 
-def test_rerunning_reconciliation_is_idempotent(tmp_path):
-    manifest, positions = _write_book(tmp_path, [_order()])
-    paths = dict(
-        manifest_path=manifest,
-        transactions_path=tmp_path / "transactions.csv",
-        positions_path=positions,
-    )
-
-    first = reconcile(**paths)
-    after_first_positions = positions.read_bytes()
-    after_first_manifest = manifest.read_bytes()
-    second = reconcile(**paths)
-
-    assert first.fulfilled_this_run == 1
-    assert second.fulfilled_this_run == 0
-    assert second.fulfilled == 1
-    assert second.pending == 0
-    assert second.positions_changed is False
-    assert positions.read_bytes() == after_first_positions
-    assert manifest.read_bytes() == after_first_manifest
-    assert read_positions(positions)[0].units == Decimal("75")
+def test_actual_purchase_units_and_real_folio_from_cas_not_source_units(tmp_path):
+    paths = book(tmp_path)
+    reconcile(**paths)
+    paths["transactions_path"].write_text(HEADER+OPENING+REDEMPTION+PURCHASE)
+    paths["positions_path"].write_text(POSITION_HEADER+SOURCE+TARGET)
+    before = paths["positions_path"].read_bytes()
+    # Merely observing a purchase does not assign it to a redemption order.
+    assert reconcile(**paths).fulfilled == 1
+    result = reconcile(**paths, settlement_mapping_path=mapping(tmp_path))
+    row = saved(paths)[0]
+    assert result.settled == result.settled_this_run == 1 and not result.positions_changed
+    assert row["settled_units"] == "62.4" and row["settled_amount"] == "12480"
+    assert row["actual_folio"] == "ACTUAL" and row["target_folio"].startswith("NEW_FOLIO_")
+    assert row["purchase_evidence"]["units"] == "62.4"
+    assert paths["positions_path"].read_bytes() == before
+    manifest = paths["manifest_path"].read_bytes()
+    assert reconcile(**paths, settlement_mapping_path=mapping(tmp_path)).settled_this_run == 0
+    assert paths["manifest_path"].read_bytes() == manifest
 
 
-def test_already_fulfilled_order_is_not_applied_again(tmp_path):
-    manifest, positions = _write_book(
-        tmp_path,
-        [_order(status="FULFILLED", settled_at="2026-09-07")],
-        positions=POSITIONS.replace("100,2,200", "75,2,150"),
-    )
-    before_positions = positions.read_bytes()
-
-    result = reconcile(
-        manifest_path=manifest,
-        transactions_path=tmp_path / "transactions.csv",
-        positions_path=positions,
-    )
-
-    assert result.fulfilled_this_run == 0
-    assert result.fulfilled == 1
-    assert result.positions_changed is False
-    assert positions.read_bytes() == before_positions
+def test_mapping_alone_does_not_establish_purchase(tmp_path):
+    paths = book(tmp_path)
+    result = reconcile(**paths, settlement_mapping_path=mapping(tmp_path))
+    assert result.fulfilled == 1 and result.settled == 0
+    assert any("purchase evidence missing" in i for i in result.unresolved)
 
 
-def test_settlement_mapping_records_the_actual_folio_without_touching_positions(tmp_path):
-    manifest, positions = _write_book(tmp_path, [_order()])
-    before_positions = positions.read_bytes()
-    mapping = tmp_path / "settlement_mapping.csv"
-    mapping.write_text(
-        "order_id,actual_folio,actual_units,actual_amount,settled_date\n"
-        "ORD-001,FOLIO_Marriage,24.5,122.50,2026-10-15\n",
-        encoding="utf-8",
-    )
-
-    result = reconcile(
-        manifest_path=manifest,
-        transactions_path=tmp_path / "transactions.csv",
-        positions_path=positions,
-        settlement_mapping_path=mapping,
-    )
-
-    saved = json.loads(manifest.read_text(encoding="utf-8"))
-    order = saved["orders"][0]
-    assert result.settled == 1
-    assert result.fulfilled == 0
-    assert result.pending == 0
-    assert result.positions_changed is False
-    assert positions.read_bytes() == before_positions
-    assert order["status"] == "SETTLED"
-    assert order["settled_at"] == "2026-10-15"
-    assert order["target_folio"] == "FOLIO_Marriage"
-    assert order["settled_units"] == "24.5"
-    assert order["settled_amount"] == "122.50"
+def test_wrong_investor_fund_amount_or_sip_is_not_purchase_evidence(tmp_path):
+    for i, purchase in enumerate([
+        PURCHASE.replace("Appanna", "Amma"), PURCHASE.replace("TGT", "OTHER"),
+        PURCHASE.replace("12480", "12479"), PURCHASE.replace("Purchase", "Systematic Investment"),
+    ]):
+        sub = tmp_path/str(i)
+        sub.mkdir()
+        investor, isin = purchase.split(",")[2], purchase.split(",")[4]
+        target = TARGET.replace("Appanna", investor).replace("TGT", isin)
+        paths = book(sub, transactions=OPENING+REDEMPTION+purchase, positions=SOURCE+target)
+        result = reconcile(**paths, settlement_mapping_path=mapping(sub))
+        assert result.settled == 0
 
 
-def test_production_guard_prevents_legacy_redemption_unit_transfer(tmp_path):
-    import pytest
-    manifest, positions = _write_book(tmp_path, [_order()])
-    before = (manifest.read_bytes(), positions.read_bytes())
-    with pytest.raises(ValueError, match="actual purchase evidence"):
-        reconcile(manifest_path=manifest, transactions_path=tmp_path/"transactions.csv",
-                  positions_path=positions, allow_legacy_settlement=False)
-    assert (manifest.read_bytes(), positions.read_bytes()) == before
+def test_one_purchase_cannot_settle_two_orders(tmp_path):
+    orders = [order(units_to_redeem="10"), order(order_id="ORD-002", units_to_redeem="15")]
+    paths = book(tmp_path, orders=orders, transactions=OPENING+REDEMPTION+PURCHASE, positions=SOURCE+TARGET)
+    before = paths["manifest_path"].read_bytes()
+    with pytest.raises(ValueError, match="already linked"):
+        reconcile(**paths, settlement_mapping_path=mapping(tmp_path, "ORD-001,ACTUAL,62.4,12480,2026-09-08\nORD-002,ACTUAL,62.4,12480,2026-09-08\n"))
+    assert paths["manifest_path"].read_bytes() == before
 
 
-def test_production_guard_allows_observation_without_matching_orders(tmp_path):
-    manifest, positions = _write_book(tmp_path, [_order(units_to_redeem="999")])
-    before = (manifest.read_bytes(), positions.read_bytes())
-    result = reconcile(manifest_path=manifest, transactions_path=tmp_path/"transactions.csv",
-                       positions_path=positions, allow_legacy_settlement=False)
-    assert result.pending == 1
-    assert (manifest.read_bytes(), positions.read_bytes()) == before
+def test_previously_linked_evidence_cannot_disappear(tmp_path):
+    paths = book(tmp_path)
+    reconcile(**paths)
+    paths["transactions_path"].write_text(HEADER+OPENING+REDEMPTION.replace("sale", "changed"))
+    before = paths["manifest_path"].read_bytes()
+    with pytest.raises(ValueError, match="Previously linked redemption evidence"):
+        reconcile(**paths)
+    assert paths["manifest_path"].read_bytes() == before
+
+
+def test_inconsistent_physical_ledger_rejected(tmp_path):
+    paths = book(tmp_path, positions=SOURCE.replace(",75,", ",100,"))
+    before = paths["manifest_path"].read_bytes()
+    with pytest.raises(ValueError, match="disagree with the CAS"):
+        reconcile(**paths)
+    assert paths["manifest_path"].read_bytes() == before
+
+
+def test_legacy_settlement_requires_review(tmp_path):
+    paths = book(tmp_path, orders=[order(status="FULFILLED", settled_at="2026-09-07")])
+    with pytest.raises(ValueError, match="Legacy settlement"):
+        reconcile(**paths)
+
+
+def test_observation_cutoff_enforced(tmp_path):
+    paths = book(tmp_path)
+    with pytest.raises(ValueError, match="extends beyond"):
+        reconcile(**paths, observation_as_of=date(2026,9,6))
+
+
+def test_settled_mapping_immutable(tmp_path):
+    paths = book(tmp_path, transactions=OPENING+REDEMPTION+PURCHASE, positions=SOURCE+TARGET)
+    reconcile(**paths, settlement_mapping_path=mapping(tmp_path))
+    before = paths["manifest_path"].read_bytes()
+    with pytest.raises(ValueError, match="Cannot change"):
+        reconcile(**paths, settlement_mapping_path=mapping(tmp_path, "ORD-001,ACTUAL,62.5,12480,2026-09-08\n"))
+    assert paths["manifest_path"].read_bytes() == before

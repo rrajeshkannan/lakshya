@@ -50,3 +50,27 @@ def test_transition_manifest_inherits_lts_manifest_and_playbook_orders(tmp_path)
         "settled_at": None,
     }]
     assert date.fromisoformat(document["as_of"]) == date(2026, 9, 6)
+
+
+def test_export_cannot_reset_or_replace_existing_orders(tmp_path):
+    import pytest
+    lts = tmp_path/"manifest.json"
+    lts.write_text(json.dumps({"as_of": "2026-09-06", "contract_version": 10}))
+    playbook = tmp_path/"execution_playbook.csv"
+    header = "source_investor,source_folio,source_isin,units_to_redeem,target_investor,target_folio,target_isin,target_slice,purpose\n"
+    row = "Amma,F1,X,25,Appanna,NEW_FOLIO_1,Y,slice-1,B\n"
+    playbook.write_text(header+row)
+    dest = tmp_path/"transition_manifest.json"
+    args = dict(lts_manifest_path=lts, playbook_path=playbook, destination=dest)
+    write_transition_manifest(**args)
+    payload = json.loads(dest.read_text())
+    payload["orders"][0]["status"] = "FULFILLED"
+    payload["orders"][0]["settled_at"] = "2026-09-07"
+    dest.write_text(json.dumps(payload))
+    before = dest.read_bytes()
+    write_transition_manifest(**args)
+    assert dest.read_bytes() == before
+    playbook.write_text(header+row.replace(",25,", ",26,"))
+    with pytest.raises(ValueError, match="reviewed and archived"):
+        write_transition_manifest(**args)
+    assert dest.read_bytes() == before
