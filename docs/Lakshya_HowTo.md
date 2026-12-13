@@ -636,34 +636,41 @@ NEW_FOLIO_<INVESTOR>_<PURPOSE>_<ISIN_SUFFIX>
 
 Indian mutual-fund redemptions apply FIFO inside one folio of one scheme. Lots in another folio are a separate queue. If Edu_B and Retirement purchases share one folio, a later redemption of either goal consumes the oldest units in that folio, including units bought for the other goal. One folio per purpose keeps each goal's acquisition sequence intact.
 
-The playbook is a review plan. You place the trades at the AMC. The physical source of truth remains the subsequent CAS. Keep a private backup, the reviewed LTS plan and transition manifest. Import the full-history CAS for the affected Investor(s) using the ordinary CAS runner, then run LPS valuation/reconciliation at the new observation date:
+The playbook is a review plan. Each row has an `order_id` shared by the transition manifest and the human settlement mapping. The source Investor, ISIN, Folio and total units to redeem are explicit, as are the intended target Investor, ISIN, Folio (or prospective placeholder), Slice and Purpose. Execute outside Lakshya. One order is an economic intention: each leg can contain **zero to many actual Transactions**, over different dates. Purchases may begin after the first redemption, before all planned units have been redeemed. Use actual net proceeds, not a fixed amount based on planning NAV. The human maintains the lineage to the order; no re-entry of the intended Purpose is needed.
+
+Import full-history CAS for the affected Investor(s) using the existing CAS runner, then run:
 
 ```bash
 python -m lps.runner --as-of YYYY-MM-DD
 ```
 
-The reconciliation states are:
-
 | Status | Meaning |
 |---|---|
-| PENDING | No uniquely matched source redemption yet |
-| FULFILLED | Actual post-plan redemption observed; purchase not yet verified |
-| SETTLED | Both source redemption and explicitly linked actual purchase observed |
+| PENDING | No verified redemption yet |
+| PARTIAL | Some, but not all, planned redemption units observed; purchase tranches may already be linked |
+| FULFILLED | All planned redemption units observed; human has not yet closed the order |
+| SETTLED | All planned units redeemed, at least one actual purchase verified, and human explicitly confirms completion |
 
-A unique exact redemption or uniquely identified aggregate/subset of planned orders is matched automatically. Equal quantities, competing redemptions, duplicate indistinguishable transactions and partial/unmatched executions remain unresolved. No guessing by earliest order or row order. The CAS import has already established physical units; reconciliation never debits or credits units, creates a placeholder Position, or changes Purpose attribution.
+For an unambiguous single open order on a source holding, cumulative observed redemptions within its remaining units are matched automatically. A single redemption that exactly covers all remaining orders on its source holding may also be allocated across them. With multiple open orders and partial redemptions, matching an exact quantity alone does not establish lineage: it may be a tranche of another order. Use explicit REDEEM mapping rows. Duplicate indistinguishable transactions, over-redemption, or uncertain grouped partial allocations need human review.
 
-To link the reinvestment, use the existing human-maintained `data/lps/settlement_mapping.csv`:
+Use the existing human-maintained `data/lps/settlement_mapping.csv`. Its new optional `leg` column defaults to PURCHASE for legacy rows/header; repeated order IDs are expected. Enter positive magnitudes for units and amounts, even for a REDEEM row. For a redemption whose recorded amount is absent, leave amount blank. Each REDEEM/PURCHASE row identifies one actual CAS Transaction; CLOSE has only order_id and leg.
 
-```text
-order_id,actual_folio,actual_units,actual_amount,settled_date
-ORD-001,F123,62.4,12480,2026-10-15
+```csv
+order_id,actual_folio,actual_units,actual_amount,settled_date,leg
+ORD-001,F1,40,20000,2026-10-05,REDEEM
+ORD-001,F123,90,18000,2026-10-06,PURCHASE
+ORD-001,F1,60,30100,2026-10-09,REDEEM
+ORD-001,F123,159,31800,2026-10-10,PURCHASE
+ORD-001,,,,,CLOSE
 ```
 
-This is illustrative, not actual family data. Use the real order ID and the actual purchase row's folio, allotted units, amount and date from the CAS. The linked purchase must be a positive-unit Purchase (not SIP or dividend reinvestment), in the planned target Investor and ISIN, at the intended existing folio or a real folio resolving a NEW_FOLIO placeholder, and on/after its verified redemption date. The submitted amount and units must match one unique actual transaction exactly. Run the same LPS command again. Missing evidence leaves the order unsettled; inconsistent, duplicate or reused evidence is rejected. The manifest records separate redemption and purchase evidence, actual_folio and settled units/amount; the original proposed target_folio remains unchanged. A replay validates already-linked evidence and does not repeat the settlement. Do not edit the manifest statuses manually.
+Illustrative, not family data. REDEEM rows are optional when auto-matching is unambiguous. Add purchase rows as tranches occur, using the actual folio, units, CAS recorded amount and date. Purchases for one order use the same actual target folio. Investor, ISIN, Slice and Purpose come from the order; actual evidence must match. SIP/switch/dividend events are not assumed to fund the order. Add CLOSE only when the human has completed and reviewed both legs, including any monetary difference. A missing CAS row defers closure. A new purchase cannot be appended to a closed order. A repeated order ID is fine; consuming the same Transaction twice is not. The original order target remains unchanged. Verified purchase linkage confirms the intended Purpose; actual accepted Slice promotion is the next increment, not an automatic physical unit mutation by this reconciler.
 
-One purchase per order is the supported unambiguous mapping in this increment. Split or combined purchase transactions, different existing target folios, revised source evidence, unmatched/partial redemptions, changed shared source holdings and residual attribution require the human reconciliation increment. Source proceeds and purchase amount may differ because of deductions, cash residuals or other external funding; this state establishes the two observed physical legs, not cash-budget conservation, tax finality or proof of Purpose attribution. Newly observed folios remain unassigned until accepted; dedicated existing folios retain their prior attribution. Additional lump-sum and SIP plans are not redemption orders.
+The manifest's execution_progress and the LPS runner show planned, redeemed and remaining source units, cumulative purchased units, recorded redemption and purchase amounts and their difference. If a single redemption covers multiple orders, recorded amount is allocated by unit proportions, not independently observed cash per order. A missing amount remains unavailable, not zero. Alert nonzero differences (including pending reinvestment, deductions or extra cash); do not guess a cause or automatically change a funding amount. CAS recorded amounts do not necessarily equal net bank proceeds. A human CLOSE may accept a genuine difference; no arbitrary tolerance or tax inference.
 
-**Manifest safety:** before starting another annual plan, resolve or explicitly retire the outstanding orders and privately archive the old transition manifest, mapping, reviewed artifacts and evidence. Move the old manifest and clear the old mapping only after that deliberate review; never reset statuses or carry old order IDs into the next plan. Do not replan at the same boundary after observing execution. The exporter refuses to replace nonempty differing orders; exact same proposal is a no-op. This guard protects the LPS order book; the LTS runner can generate proposed artifacts before reaching the export guard, so perform the archive/review preflight before rerunning LTS. Legacy FULFILLED/SETTLED orders without verifiable evidence require review before reuse. Do not manufacture transactions or manually flatten accepted slices. Increment 10 will handle the explicit human attribution/ambiguity loop.
+CAS establishes all physical movements. Reconciliation never debits or credits Positions or creates placeholders. Mixed changed shared holdings, allocation of partial aggregate Transactions across different orders, purchase combined across orders, residual attribution and explicit human reconciliation remain increment 10. Dedicated existing folios keep their prior attribution, newly observed folios remain unassigned pending promotion. Additional lump-sum and SIP plans are not redemption orders.
+
+**Manifest safety:** before another annual plan, resolve or explicitly retire outstanding orders and privately archive the old manifest, mapping, reviewed artifacts and evidence. Move the old manifest and clear the old mapping only after deliberate review; never reset statuses or carry old order IDs into a new plan. The exporter refuses differing nonempty manifests; exact same proposal is a no-op. LTS can generate proposed artifacts before reaching this guard, so perform the preflight first. Legacy fulfilled/settled orders without verifiable evidence require review.
 
 ---
 
@@ -799,7 +806,7 @@ CURRENT → TARGET
 [ ] Treat the artifacts as a review plan, not an execution instruction
 [ ] Place the trades at the AMC
 [ ] Record each settlement in data/lps/settlement_mapping.csv
-    order_id,actual_folio,actual_units,actual_amount,settled_date
+    order_id,actual_folio,actual_units,actual_amount,settled_date,leg
 [ ] Import subsequent full-history CAS; verify redemption and purchase evidence, inspect unresolved orders; accept attribution only through the human workflow
     python -m lps.runner --as-of YYYY-MM-DD
 [ ] CHECKPOINT: mapped orders are SETTLED and the placeholder folio is the AMC folio

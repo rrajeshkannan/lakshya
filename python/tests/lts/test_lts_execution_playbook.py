@@ -80,11 +80,11 @@ def test_playbook_csv_uses_three_decimal_units(tmp_path):
     destination, _rows = write_execution_playbook(slices, tmp_path / "execution_playbook.csv")
     text = destination.read_text(encoding="utf-8")
     assert text.startswith(
-        "source_investor,source_folio,source_isin,units_to_redeem,"
+        "order_id,source_investor,source_folio,source_isin,units_to_redeem,"
         "pct_of_folio_holding,target_investor,target_folio,target_isin,"
         "target_slice,purpose,execution_instruction\n"
     )
-    assert "Amma,F1,SRC,10.500,100.000000,Appanna,NEW_FOLIO_1,TGT,slice-1,Kutti," in text
+    assert "ORD-001,Amma,F1,SRC,10.500,100.000000,Appanna,NEW_FOLIO_1,TGT,slice-1,Kutti," in text
     assert "PURCHASE" not in text
     assert "action_type" not in text
     assert export_execution_playbook_csv(_rows) == text

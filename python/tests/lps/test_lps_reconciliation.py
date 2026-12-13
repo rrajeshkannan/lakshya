@@ -209,3 +209,21 @@ def test_duplicate_mapping_row_rejected_even_with_decimal_spelling_difference(tm
     rows = "ORD-001,ACTUAL,62.4,12480,2026-09-08,PURCHASE\nORD-001,ACTUAL,62.40,12480.00,2026-09-08,PURCHASE\n"
     with pytest.raises(ValueError, match="Duplicate settlement mapping"):
         reconcile(**paths, settlement_mapping_path=mapping(tmp_path, rows))
+
+
+
+def test_legacy_purchase_header_does_not_implicitly_close(tmp_path):
+    paths = book(tmp_path, transactions=OPENING+REDEMPTION+PURCHASE, positions=SOURCE+TARGET)
+    p = tmp_path/"settlement_mapping.csv"
+    p.write_text("order_id,actual_folio,actual_units,actual_amount,settled_date\nORD-001,ACTUAL,62.4,12480,2026-09-08\n")
+    result = reconcile(**paths, settlement_mapping_path=p)
+    assert result.fulfilled == 1 and result.settled == 0
+    assert result.progress[0]["purchased_units"] == "62.4"
+
+
+def test_close_with_missing_purchase_tranche_defers(tmp_path):
+    paths = book(tmp_path, transactions=OPENING+REDEMPTION+PURCHASE, positions=SOURCE+TARGET)
+    rows = "ORD-001,ACTUAL,62.4,12480,2026-09-08,PURCHASE\nORD-001,ACTUAL,1,200,2026-09-10,PURCHASE\nORD-001,,,,,CLOSE\n"
+    result = reconcile(**paths, settlement_mapping_path=mapping(tmp_path, rows))
+    assert result.fulfilled == 1 and result.settled == 0
+    assert any("CLOSE deferred" in issue for issue in result.unresolved)

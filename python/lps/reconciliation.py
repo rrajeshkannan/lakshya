@@ -13,7 +13,7 @@ from collections import defaultdict
 from hashlib import sha256
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_EVEN
 from pathlib import Path
 
 from core.hashing import sha256_file
@@ -291,9 +291,13 @@ def _progress(orders):
         amount = abs(Decimal(ev["amount"]))
         total_units = -Decimal(ev["units"])
         consumed = Decimal(0)
+        cumulative_units = Decimal(0)
+        quantum = Decimal(1).scaleb(min(-2, amount.as_tuple().exponent))
         for index, (oid, row) in enumerate(group):
-            share = (amount - consumed if index == len(group)-1 else
-                     amount * Decimal(row["allocated_units"]) / total_units)
+            cumulative_units += Decimal(row["allocated_units"])
+            cumulative_amount = (amount if index == len(group)-1 else
+                (amount * cumulative_units / total_units).quantize(quantum, rounding=ROUND_HALF_EVEN))
+            share = cumulative_amount - consumed
             amounts[oid] += share
             consumed += share
             if len(group) > 1:
@@ -310,6 +314,7 @@ def _progress(orders):
             "redeemed_units": _decimal_text(_redeemed_units(o)),
             "remaining_units": _decimal_text(_remaining(o)),
             "purchased_units": _decimal_text(bought),
+            "actual_target_folio": _purchases(o)[0]["folio"] if _purchases(o) else None,
             "recorded_redemption_amount": _decimal_text(proceeds),
             "redemption_amount_basis": "unavailable" if proceeds is None else
                 ("allocated_by_units" if oid in allocated else "CAS_recorded_amount"),
