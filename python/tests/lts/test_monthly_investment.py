@@ -60,3 +60,11 @@ def test_invalid_monthly_commitment_is_not_silently_rounded(tmp_path, value):
     path.write_text("name,due,desired,monthly_plan\nA,NA,," + value + "\n")
     with pytest.raises(ValueError):
         load_monthly_commitments(path)
+
+
+def test_even_paisa_line_splits_equally_after_odd_paisa_line():
+    formation = TargetFormation((row("A", "X", "1"), row("B", "X", "1"), row("C", "X", "1")))
+    result = build_monthly_investments(formation, {"A": D(".01"), "B": D(".02"), "C": D(".01")}, (), {})
+    assert {r.investor: r.amount for r in result if r.purpose == "B"} == {"Amma": D(".01"), "Appanna": D(".01")}
+    assert sum((r.amount for r in result if r.investor == "Amma"), D(0)) == D(".02")
+    assert sum((r.amount for r in result if r.investor == "Appanna"), D(0)) == D(".02")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 from collections import defaultdict
-from decimal import Decimal
+from decimal import Decimal, ROUND_DOWN
 from io import StringIO
 from pathlib import Path
 from typing import Mapping, Sequence
@@ -16,6 +16,13 @@ from .models import TargetFormation
 from .purpose_allocation import validate_purpose_target_allocation
 
 ZERO = Decimal("0")
+CENT = Decimal("0.01")
+
+
+def _first_investor_share(amount: Decimal) -> Decimal:
+    # Floor the cumulative half-share: even-cent lines always split exactly;
+    # successive odd cents alternate, leaving at most one paisa of imbalance.
+    return (amount / 2).quantize(CENT, rounding=ROUND_DOWN)
 
 
 def load_monthly_commitments(path: Path) -> dict[str, Decimal]:
@@ -75,7 +82,7 @@ def build_monthly_investments(
     family_paid = first_paid = ZERO
     for purpose, isin, exact, amount in lines:
         family_paid += amount
-        first = cents(family_paid / 2) - first_paid
+        first = _first_investor_share(family_paid) - first_paid
         first_paid += first
         for investor, share in zip(INVESTORS, (first, amount - first), strict=True):
             if share < ZERO:
@@ -88,7 +95,7 @@ def build_monthly_investments(
     if actual != commitments:
         raise ValueError("Monthly investment plan does not conserve each Purpose budget.")
     total = sum(commitments.values(), ZERO)
-    if family_paid != total or first_paid != cents(total / 2):
+    if family_paid != total or first_paid != _first_investor_share(total):
         raise ValueError("Monthly investment plan does not conserve the family funding split.")
     return tuple(rows)
 
