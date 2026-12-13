@@ -157,3 +157,77 @@ def test_legacy_mode_cannot_bypass_uncommitted_new_review(tmp_path):
     initialize_staging(AS_OF, data_dir=data)
     with pytest.raises(ValueError, match="legacy mode is not applicable"):
         run_lts_transition(**args, allow_legacy_current_capital=True)
+
+
+def test_multi_turn_capital_and_sip_review_repurposes_retained_holding(tmp_path):
+    import csv
+    from lts.models import TransitionDisposition
+
+    data, args = fixture(tmp_path)
+    args["purposes_path"].write_text(
+        "name,due,desired,monthly_plan\n"
+        "A,2036-01-01,1800,10\nB,2036-01-01,4000,20\n"
+    )
+    for name, isin in (("A", "X"), ("B", "Y")):
+        checkpoint = tmp_path / "output" / "goals" / name / f"achievability_{name}.csv"
+        checkpoint.parent.mkdir(parents=True)
+        checkpoint.write_text(
+            "composition,observed_upper_return\n"
+            f"{isin}|{isin}=1.0,0.10\n"
+        )
+
+    original = args["positions_path"].read_bytes()
+    original_intent = args["purposes_path"].read_bytes()
+    original_final = args["purpose_summaries_path"].read_bytes()
+    directory = initialize_staging(AS_OF, data_dir=data)
+
+    def turn(index, rows):
+        path = tmp_path / f"turn_{index}.csv"
+        path.write_text(
+            "purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct\n" + rows
+        )
+        run_turn(AS_OF, path, data_dir=data)
+        state = json.loads((directory / "staging_state.json").read_text())
+        assert state["working_revision"] == index
+        assert args["positions_path"].read_bytes() == original
+        assert args["purposes_path"].read_bytes() == original_intent
+        assert args["purpose_summaries_path"].read_bytes() == original_final
+        with (directory / "achievability_latest.csv").open(newline="") as handle:
+            evidence = {row["purpose"]: row for row in csv.DictReader(handle)}
+        return state, evidence
+
+    first, evidence1 = turn(1, "A,80,5,,\n")
+    assert first["pool_capital"] == 20
+    assert first["pool_monthly_sip"] == 5
+    with pytest.raises(ValueError, match="common-pool balances remain"):
+        commit_staging(AS_OF, data_dir=data)
+
+    second, evidence2 = turn(2, "B,,,50,40\n")
+    assert second["pool_capital"] == 10
+    assert second["pool_monthly_sip"] == 3
+    assert D(evidence2["B"]["required_annual_return"]) < D(evidence1["B"]["required_annual_return"])
+
+    third, evidence3 = turn(3, "B,,,100,100\n")
+    assert third["pool_capital"] == 0
+    assert third["pool_monthly_sip"] == 0
+    assert D(evidence3["B"]["required_annual_return"]) < D(evidence2["B"]["required_annual_return"])
+    assert evidence3["A"]["required_annual_return"] == evidence1["A"]["required_annual_return"]
+
+    commit_staging(AS_OF, data_dir=data)
+    publication = json.loads((data / "lfs" / "reviewed_capital.json").read_text())
+    assert publication["working_revision"] == 3
+    with args["purposes_path"].open(newline="") as handle:
+        sip = {row["name"]: D(row["monthly_plan"]) for row in csv.DictReader(handle)}
+    assert sip == {"A": D("5"), "B": D("25")}
+    assert args["purpose_summaries_path"].read_bytes() == original_final
+
+    result = run_lts_transition(**args)
+    assert {row.purpose: row.target_capital for row in result.formation.rows} == {"A": D("80"), "B": D("220")}
+    assert all(row.disposition is TransitionDisposition.RETAIN for row in result.cascade.slices)
+    source_x = [row for row in result.cascade.slices if row.current_isin == "X"]
+    assert {row.purpose: row.units for row in source_x} == {"A": D("8"), "B": D("2")}
+    assert len({row.target_slice for row in source_x}) == 2
+    assert all(row.target_folio == row.current_folio == "F1" for row in source_x)
+    assert all(row.target_investor == row.current_investor == "I" for row in source_x)
+    assert all(row.target_isin == row.current_isin == "X" for row in source_x)
+    assert args["positions_path"].read_bytes() == original
