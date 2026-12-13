@@ -10,7 +10,7 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-from lps.purpose_capital import purpose_capital_from_positions
+from lps.purpose_capital import exact_purpose_capital_from_positions
 
 
 INTENT_FIELDS = {"name", "due", "desired", "monthly_plan"}
@@ -24,7 +24,7 @@ def load_intent_rows(source: Path, positions_path: Path) -> dict[str, dict[str, 
     if set(rows[0]) != INTENT_FIELDS:
         raise ValueError(f"Purpose source contains non-intent columns: {source}")
 
-    capital = purpose_capital_from_positions(positions_path)
+    capital = exact_purpose_capital_from_positions(positions_path)
     result: dict[str, dict[str, str]] = {}
     for row in rows:
         name = row["name"].strip()

@@ -1,9 +1,9 @@
 """LFS -> LTS Formation Intent projection.
 
 Formation Intent combines the reviewed Purpose state with the selected FINAL
-Composition for each Purpose. Purpose capital remains an LPS factual value;
-the committed Purpose file establishes the LFS Purpose set and its reviewed
-formation context. Monthly-plan commitment is not folded into the immediate
+Composition for each Purpose. LPS capital is factual CURRENT; the reviewed
+capital allocation is LFS TARGET intent. The committed Purpose file remains
+intent-only. Monthly-plan commitment is not folded into the immediate
 TARGET capital: it is a forward funding commitment outside the economic
 CURRENT -> TARGET capital boundary.
 """
@@ -13,7 +13,7 @@ from __future__ import annotations
 import csv
 from decimal import Decimal
 from pathlib import Path
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from lps.positions import Position
 from lts.models import FormationIntentRow, TargetFormation
@@ -142,12 +142,13 @@ def build_formation_intent(
     positions_path: Path,
     purpose_summaries_path: Path,
     current_positions: Sequence[Position] | None = None,
+    reviewed_capital: Mapping[str, Decimal] | None = None,
 ) -> TargetFormation:
     """Build Formation Intent without re-solving FINAL.
 
-    Capital is the factual Purpose capital observed by LPS at the transition
-    boundary. When supplied, ``current_positions`` must be the validated CURRENT
-    population; otherwise the legacy CSV-based capital reader is used.
+    Reviewed capital is the committed LFS TARGET. Without it, this low-level
+    builder uses factual CURRENT capital (legacy/no-redistribution only).
+    The production runner validates the durable reviewed-capital contract.
     """
 
     purposes = _purpose_state(purposes_path)
@@ -156,6 +157,12 @@ def build_formation_intent(
         if current_positions is not None
         else _purpose_capital(positions_path)
     )
+    if reviewed_capital is not None:
+        if set(reviewed_capital) != set(purposes) or set(capital) != set(purposes):
+            raise ValueError("Reviewed, CURRENT and intent Purpose coverage differs.")
+        if sum(reviewed_capital.values(), Decimal("0")) != sum(capital.values(), Decimal("0")):
+            raise ValueError("Reviewed TARGET does not conserve CURRENT capital.")
+        capital = dict(reviewed_capital)
     winners = _selected_compositions(purpose_summaries_path)
 
     if set(winners) != set(purposes):

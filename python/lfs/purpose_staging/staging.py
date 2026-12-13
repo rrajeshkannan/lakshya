@@ -21,11 +21,17 @@ import json
 import logging
 import os
 import shutil
+from decimal import Decimal
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 from lfs.layout import achievability_path, purpose_intent_path
+from lfs.reviewed_capital import (
+    SCHEMA_VERSION as REVIEWED_CAPITAL_VERSION, cents, final_summary_names,
+    reviewed_capital_path, target_capital, working_money,
+)
+from lps.purpose_capital import exact_purpose_capital_from_positions
 from lfs.mission.achievability import required_annual_return
 from lfs.mission.achievability_interpretation import AchievabilityStatus
 from lfs.mission.models import Purpose
@@ -34,7 +40,7 @@ from .purpose_staging_adapter import load_intent_rows
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DATA_DIR = PROJECT_ROOT / "data"
 PURPOSES_PATH = purpose_intent_path(DATA_DIR)
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 EPSILON = 1e-8
 INTENT_FIELDS = ["name", "due", "desired", "monthly_plan"]
 PURPOSE_FIELDS = ["name", "due", "value", "desired", "monthly_plan"]
@@ -177,6 +183,8 @@ def initialize_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
         "schema_version": SCHEMA_VERSION,
         "as_of": as_of,
         "source_purposes_sha256": sha256_file(source),
+        "positions_sha256": sha256_file(positions_path),
+        "final_summary_sha256": sha256_file(data_dir / "lfs" / "purpose_summaries.csv") if (data_dir / "lfs" / "purpose_summaries.csv").is_file() else None,
         "turn": 0,
         "working_revision": 0,
         "pool_capital": 0.0,
@@ -270,7 +278,7 @@ def _apply_levers(staged: dict[str, dict[str, str]], rows: list[dict[str, str]],
                 assert number is not None
                 if number < 0:
                     raise ValueError(f"Negative {field} for {name}")
-                current[field] = f"{number:g}"
+                current[field] = format(working_money(proposed), "f") if field == "value" else str(number)
                 logger.info("TURN=%s LEVER purpose=%s field=%s value=%s", turn, name, field, number)
             else:
                 current[field] = proposed
@@ -280,14 +288,14 @@ def _apply_levers(staged: dict[str, dict[str, str]], rows: list[dict[str, str]],
 
 def _release_deltas(before: dict[str, dict[str, str]], after: dict[str, dict[str, str]], turn: int, logger: Any, pool_capital: float, pool_sip: float, ledger: list[dict[str, Any]]) -> tuple[float, float]:
     for name in sorted(before):
-        old_value = _number(before[name]["value"], "value") or 0.0
-        new_value = _number(after[name]["value"], "value") or 0.0
+        old_value = working_money(before[name]["value"])
+        new_value = working_money(after[name]["value"])
         delta = old_value - new_value
-        if delta > EPSILON:
-            pool_capital += delta
+        if delta > 0:
+            pool_capital = float(working_money(pool_capital) + delta)
             ledger.append({"turn": turn, "kind": "RELEASE_CAPITAL", "purpose": name, "amount": f"{delta:.2f}", "pool_after": f"{pool_capital:.2f}"})
             logger.info("TURN=%s RELEASE_CAPITAL purpose=%s amount=%.2f pool=%.2f", turn, name, delta, pool_capital)
-        elif delta < -EPSILON:
+        elif delta < 0:
             raise ValueError(f"Purpose {name} increased value by {-delta:.2f}; fund increases through pool percentages, not silent money creation")
         old_sip = _number(before[name]["monthly_plan"], "monthly_plan") or 0.0
         new_sip = _number(after[name]["monthly_plan"], "monthly_plan") or 0.0
@@ -303,27 +311,33 @@ def _release_deltas(before: dict[str, dict[str, str]], after: dict[str, dict[str
 
 def _apply_acquisitions(staged: dict[str, dict[str, str]], rows: list[dict[str, str]], turn: int, pool_capital: float, pool_sip: float, ledger: list[dict[str, Any]], logger: Any) -> tuple[float, float]:
     capital_pct, sip_pct = _acquisition_percentages(rows)
-    base_capital = pool_capital
+    base_capital = working_money(pool_capital)
     base_sip = pool_sip
-    acquired_capital = 0.0
+    acquired_capital = Decimal("0")
+    cumulative_capital_pct = Decimal("0")
     acquired_sip = 0.0
     for row in rows:
         name = row["purpose"].strip()
-        cp = _number(row.get("capital_acquire_pct", ""), "capital_acquire_pct") or 0.0
+        cp = Decimal(row.get("capital_acquire_pct", "").strip() or "0")
         if cp:
-            amount = base_capital * cp / 100.0
+            cumulative_capital_pct += cp
+            if cumulative_capital_pct > 100:
+                raise ValueError("Capital acquisition percentages cannot exceed 100%")
+            # Round the cumulative share, not each independent share. A full
+            # allocation consumes the pool exactly, including the last cent.
+            amount = cents(base_capital * cumulative_capital_pct / 100) - acquired_capital
             acquired_capital += amount
-            staged[name]["value"] = f"{(_number(staged[name]['value'], 'value') or 0.0) + amount:g}"
+            staged[name]["value"] = format(working_money(staged[name]["value"]) + amount, "f")
             ledger.append({"turn": turn, "kind": "ACQUIRE_CAPITAL", "purpose": name, "amount": f"{amount:.2f}", "pool_after": f"{base_capital - acquired_capital:.2f}"})
             logger.info("TURN=%s ACQUIRE_CAPITAL purpose=%s pct=%.4f amount=%.2f pool=%.2f", turn, name, cp, amount, base_capital - acquired_capital)
         sp = _number(row.get("sip_acquire_pct", ""), "sip_acquire_pct") or 0.0
         if sp:
             amount = base_sip * sp / 100.0
             acquired_sip += amount
-            staged[name]["monthly_plan"] = f"{(_number(staged[name]['monthly_plan'], 'monthly_plan') or 0.0) + amount:g}"
+            staged[name]["monthly_plan"] = str((_number(staged[name]["monthly_plan"], "monthly_plan") or 0.0) + amount)
             ledger.append({"turn": turn, "kind": "ACQUIRE_SIP", "purpose": name, "amount": f"{amount:.2f}", "pool_after": f"{base_sip - acquired_sip:.2f}"})
             logger.info("TURN=%s ACQUIRE_SIP purpose=%s pct=%.4f amount=%.2f pool=%.2f", turn, name, sp, amount, base_sip - acquired_sip)
-    pool_capital = base_capital - base_capital * capital_pct / 100.0
+    pool_capital = float(base_capital - acquired_capital)
     pool_sip = base_sip - base_sip * sip_pct / 100.0
     return pool_capital, pool_sip
 
@@ -367,12 +381,28 @@ def _observed_upper_returns(data_dir: Path, as_of: str, required_purposes: set[s
     return result
 
 
+def _validate_review_sources(data_dir: Path, state: dict, as_of: str) -> None:
+    if state.get("as_of") != as_of:
+        raise ValueError("Staging as-of mismatch.")
+    for key, path in (
+        ("source_purposes_sha256", purpose_intent_path(data_dir)),
+        ("positions_sha256", data_dir / "lps" / "positions.csv"),
+    ):
+        if state.get(key) != sha256_file(path):
+            raise ValueError(f"Staging source changed: {key}; reinitialize review.")
+    summary = data_dir / "lfs" / "purpose_summaries.csv"
+    actual = sha256_file(summary) if summary.is_file() else None
+    if actual != state.get("final_summary_sha256"):
+        raise ValueError("FINAL summary changed; reinitialize review.")
+
+
 def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR) -> Path:
     as_of_date = date.fromisoformat(as_of)
     directory = _directory(data_dir, as_of)
     state = _state(directory)
     if state.get("status") != "STAGING":
         raise ValueError("Staging workspace is already committed")
+    _validate_review_sources(data_dir, state, as_of)
     rows = _read_csv(turn_path)
     if not rows or set(rows[0]) != set(TURN_FIELDS):
         raise ValueError(f"Turn input has an unexpected column layout: {turn_path}")
@@ -389,6 +419,7 @@ def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR) -> Path:
     required_by_purpose = {name: required_annual_return(purpose) for name, purpose in purposes.items()}
     required_purposes = {name for name, required in required_by_purpose.items() if required is not None}
     observed = _observed_upper_returns(data_dir, as_of, required_purposes=required_purposes)
+    evidence_hashes = {name: sha256_file(achievability_path(data_dir.parent / "output", name)) for name in required_purposes if name in observed}
     results: list[dict[str, Any]] = []
     for name, row in after.items():
         purpose = purposes[name]
@@ -415,7 +446,7 @@ def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR) -> Path:
     _write_csv(staged_path, PURPOSE_FIELDS, list(after.values()))
     _write_csv(directory / "reconciliation_ledger.csv", LEDGER_FIELDS, ledger)
     _write_csv(directory / "achievability_latest.csv", RESULT_FIELDS, results)
-    state.update({"turn": turn, "working_revision": turn, "pool_capital": pool_capital, "pool_monthly_sip": pool_sip, "last_turn_input_sha256": sha256_file(turn_path)})
+    state.update({"achievability_sha256": evidence_hashes, "turn": turn, "working_revision": turn, "pool_capital": pool_capital, "pool_monthly_sip": pool_sip, "last_turn_input_sha256": sha256_file(turn_path)})
     _atomic_write(directory / "staging_state.json", json.dumps(state, indent=2, sort_keys=True) + "\n")
     _flush_deferred_log(directory / "staging.log", deferred, turn=turn, turn_path=turn_path, pool_capital=pool_capital, pool_sip=pool_sip)
     return directory
@@ -429,11 +460,35 @@ def commit_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
         raise ValueError("Staging workspace is not committable")
     if abs(float(state["pool_capital"])) > EPSILON or abs(float(state["pool_monthly_sip"])) > EPSILON:
         raise ValueError("Cannot commit while common-pool balances remain")
+    _validate_review_sources(data_dir, state, as_of)
     authoritative = purpose_intent_path(data_dir)
     staged = directory / "purposes_staged.csv"
     backup = directory / "purposes_before_commit.csv"
-    shutil.copy2(authoritative, backup)
     staged_rows = _load_staged_rows(staged)
+    positions_path = data_dir / "lps" / "positions.csv"
+    summary_path = data_dir / "lfs" / "purpose_summaries.csv"
+    if final_summary_names(summary_path, as_of) != set(staged_rows):
+        raise ValueError("Staged and FINAL Purpose coverage differs.")
+    for name, expected in state.get("achievability_sha256", {}).items():
+        if sha256_file(achievability_path(data_dir.parent / "output", name)) != expected:
+            raise ValueError(f"Achievability evidence changed for {name}; repeat review.")
+    current = exact_purpose_capital_from_positions(positions_path)
+    reviewed = {name: working_money(row["value"]) for name, row in staged_rows.items()}
+    target = target_capital(current, reviewed)
+    if state["working_revision"] == 0 and target != current:
+        raise ValueError("Capital redistribution requires a completed review turn.")
+    publication = reviewed_capital_path(data_dir / "lfs")
+    payload = {
+        "schema_version": REVIEWED_CAPITAL_VERSION,
+        "status": "PREPARING",
+        "as_of": as_of,
+        "working_revision": state["working_revision"],
+        "positions_sha256": state["positions_sha256"],
+        "final_summary_sha256": sha256_file(summary_path),
+        "staged_sha256": sha256_file(staged),
+        "reviewed_capital": {name: format(value, "f") for name, value in reviewed.items()},
+        "target_capital": {name: format(value, "f") for name, value in target.items()},
+    }
     intent_rows = [
         {
             "name": row["name"],
@@ -443,11 +498,17 @@ def commit_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
         }
         for row in staged_rows.values()
     ]
+    shutil.copy2(authoritative, backup)
+    # Invalidate any previous publication before changing the intent file.
+    # An interrupted multi-file commit is visible and cannot be consumed.
+    _atomic_write(publication, json.dumps(payload, indent=2, sort_keys=True) + "\n")
     _write_csv(authoritative, INTENT_FIELDS, intent_rows)
     state["status"] = "COMMITTED"
     state["committed_working_revision"] = state["working_revision"]
     state["committed_source_sha256"] = sha256_file(authoritative)
     _atomic_write(directory / "staging_state.json", json.dumps(state, indent=2, sort_keys=True) + "\n")
+    payload.update(status="COMMITTED", purpose_intent_sha256=state["committed_source_sha256"])
+    _atomic_write(publication, json.dumps(payload, indent=2, sort_keys=True) + "\n")
     with (directory / "staging.log").open("a", encoding="utf-8") as handle:
         handle.write(f"COMMIT as_of={as_of} source={authoritative}\n")
     return authoritative

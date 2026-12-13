@@ -325,11 +325,7 @@ Before promotion, the authoritative Purpose file is backed up as:
 purposes_before_commit.csv
 ```
 
-The staged file is then promoted to:
-
-```text
-data/lfs/purpose.csv
-```
+The committed intent fields are promoted to `data/lfs/purpose.csv`. The reviewed allocation is separately published to `data/lfs/reviewed_capital.json`, with as-of, revision, source hashes, reviewed paise amounts and exact TARGET values. It survives clearing `output/` and is included in the annual Git snapshot. LPS Positions are not changed. If publication is interrupted and marked PREPARING, LTS refuses to run; inspect the backup and working revision, restore the pre-commit intent if needed and repeat the review rather than treating a partial commit as authoritative.
 
 A non-zero pool blocks the commit. This prevents an incomplete redistribution from silently becoming authoritative.
 
@@ -340,7 +336,8 @@ A non-zero pool blocks the commit. This prevents an incomplete redistribution fr
 Confirm:
 
 - staging state is `COMMITTED`;
-- `data/lfs/purpose.csv` contains the intended state; and
+- `data/lfs/purpose.csv` contains the intended state;
+- `data/lfs/reviewed_capital.json` is COMMITTED with the same as-of and revision; and
 - `purposes_before_commit.csv` exists in the staging workspace.
 
 ---
@@ -379,6 +376,8 @@ The durable annual state is reviewed authoritative input plus structured review 
 ---
 
 # 11. CURRENT → TARGET
+
+For new reviews, LTS requires the committed reviewed-capital publication. A missing publication is an error. For an older archive that predates this contract, `python -m lts.runner --legacy-current-capital` explicitly selects unchanged factual CURRENT allocation **only when no publication exists**. Never use this option to bypass a missing new review. A stale or incomplete publication is rejected even with the flag.
 
 **Stop the annual-review workflow here before beginning transition analysis.** The CURRENT → TARGET stage is deliberately separate from LFS-Main and Purpose Staging.
 

@@ -12,6 +12,8 @@ from pathlib import Path
 
 from lps.funds_in_scope import load_fund_scope_rows
 from lfs.layout import purpose_intent_path
+from lfs.reviewed_capital import load_reviewed_capital, reviewed_capital_path
+from core.hashing import sha256_file
 from lps.position_persistence import read_positions
 from lps.transaction_persistence import read_transactions
 
@@ -22,7 +24,7 @@ from .allocation_cascade import (
     export_transition_slices_csv,
 )
 from .current_input import CurrentInput, classify_current_positions
-from .formation_intent import build_formation_intent
+from .formation_intent import build_formation_intent, _purpose_capital_from_positions
 from .fund_metadata import FundClassification, classify_scope_row
 from .models import TargetFormation
 from .position_bridge import LtsPosition, bridge_positions
@@ -54,6 +56,7 @@ class LtsRunResult:
     cascade: AllocationCascade
     as_of: date | None
     lot_locks_applied: bool
+    reviewed_capital_sha256: str | None = None
 
 
 def _scope_classifications(
@@ -94,6 +97,7 @@ def run_lts_transition(
     purpose_summaries_path: Path = DEFAULT_PURPOSE_SUMMARIES_PATH,
     fund_scope_path: Path = DEFAULT_FUND_SCOPE_PATH,
     as_of: date | None = None,
+    allow_legacy_current_capital: bool = False,
 ) -> LtsRunResult:
     persisted_positions = read_positions(positions_path)
     current_input = classify_current_positions(persisted_positions)
@@ -108,11 +112,31 @@ def run_lts_transition(
     valuation_date = as_of
     if lot_locks_applied and valuation_date is None:
         valuation_date = date.fromisoformat(_infer_as_of(purpose_summaries_path))
+    publication = reviewed_capital_path(purpose_summaries_path.parent)
+    reviewed = None
+    reviewed_hash = None
+    if publication.is_file() or not allow_legacy_current_capital:
+        if not publication.is_file():
+            raise FileNotFoundError("Committed reviewed capital missing; complete Purpose Staging or explicitly request legacy CURRENT capital.")
+        summary_as_of = _infer_as_of(purpose_summaries_path)
+        if valuation_date is not None and valuation_date.isoformat() != summary_as_of:
+            raise ValueError("Transition as-of differs from FINAL summary.")
+        valuation_date = date.fromisoformat(summary_as_of)
+        workspace = purpose_summaries_path.parent.parent.parent / "output" / "purpose_staging" / summary_as_of / "staging_state.json"
+        if workspace.is_file() and json.loads(workspace.read_text(encoding="utf-8")).get("status") != "COMMITTED":
+            raise ValueError("Purpose Staging has an uncommitted review.")
+        reviewed = load_reviewed_capital(
+            publication, as_of=summary_as_of, purposes_path=purposes_path,
+            positions_path=positions_path, summary_path=purpose_summaries_path,
+            current=_purpose_capital_from_positions(current_input.active_positions),
+        )
+        reviewed_hash = sha256_file(publication)
     formation = build_formation_intent(
         purposes_path=purposes_path,
         positions_path=positions_path,
         purpose_summaries_path=purpose_summaries_path,
         current_positions=current_input.active_positions,
+        reviewed_capital=reviewed,
     )
     cascade = build_allocation_cascade(
         current_positions,
@@ -129,6 +153,7 @@ def run_lts_transition(
         cascade=cascade,
         as_of=valuation_date,
         lot_locks_applied=lot_locks_applied,
+        reviewed_capital_sha256=reviewed_hash,
     )
 
 
@@ -172,6 +197,8 @@ def _write_manifest(
         "review_count": len(result.cascade.review),
         "locked_slice_count": len(locked),
         "lot_locks_applied": result.lot_locks_applied,
+        "capital_source": "reviewed" if result.reviewed_capital_sha256 else "legacy_current",
+        "reviewed_capital_sha256": result.reviewed_capital_sha256,
         "portfolio_market_value": format(_portfolio_value(result), "f"),
         "artifacts": artifacts,
     }
@@ -325,6 +352,7 @@ def write_transition_manifest(
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--as-of", help="Optional valuation boundary; normally inferred from LFS summaries.")
+    parser.add_argument("--legacy-current-capital", action="store_true", help="Explicitly use CURRENT capital for a pre-reviewed-capital archive when no publication exists.")
     return parser
 
 
@@ -336,7 +364,8 @@ def main() -> None:
         raise ValueError(
             f"Explicit --as-of {args.as_of} disagrees with the LFS summary boundary {inferred_as_of}."
         )
-    result = run_lts_transition(as_of=date.fromisoformat(inferred_as_of))
+    result = run_lts_transition(as_of=date.fromisoformat(inferred_as_of), allow_legacy_current_capital=args.legacy_current_capital)
+    print(f"Capital source: {'reviewed' if result.reviewed_capital_sha256 else 'legacy CURRENT'}")
     written = persist_lts_artifacts(result, as_of=inferred_as_of)
     print(f"Lot locks applied: {result.lot_locks_applied}")
     print(f"Positions: {len(result.positions)}")

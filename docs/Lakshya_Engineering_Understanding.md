@@ -113,7 +113,7 @@ Composition evidence is expensive. A restart must reuse only valid evidence and 
 
 Source: [decomposition history](architecture/resilient_pipeline_decomposition.md), [completion markers](../python/lfs/mission/stage_checkpoint.py), [resilient pipeline](../python/lfs/mission/resilient_pipeline.py).
 
-## 5. Open functional investigation FUN-001: approved capital does not reach TARGET
+## 5. FUN-001: approved capital must reach TARGET
 
 **Confirmed static trace at the source baseline.** No production run or personal financial data is needed to expose the gap.
 
@@ -137,7 +137,7 @@ flowchart TD
 
 Illustrative units only. A proposed correction must keep LPS factual Position attribution unchanged until source evidence and human acceptance establish the actual transition. The existing intent-only Purpose file should not gain a second factual capital field.
 
-### Proposed correction (not implemented in this change)
+### Correction implemented in the FUN-001 review increment
 
 Extend C3 Formation Intent with a durable, explicit reviewed target-capital allocation (or exact reallocation deltas). Bind it to the as-of, committed staging revision, source Position evidence, committed intent and selected FINAL evidence. Keep economic CURRENT and reviewed TARGET capital separate in the LTS builder. Validate purpose coverage, finite/nonnegative amounts, total capital conservation, and provenance; do not silently fall back to the old allocation if a committed allocation is missing or stale. Define a deliberate legacy/no-redistribution path for existing production archives. Use Decimal and an explicit residual policy so cent-rounded staging values reconcile with exact LPS valuation rather than causing false conservation failures. The target artifact must survive clearing output and must not automatically update LPS.
 
@@ -156,7 +156,7 @@ The baseline CI recorded 409 passing tests on 2026-10-01. Tests establish observ
 | MAT-001 | Closed by owner decision AD-001; preserve native NAV aggregation |
 | MAT-002 | Review non-finite values in dominance and NAV validation |
 | MAT-003 | Owner-approved singleton correction; separately examine one-spoke and multi-candidate zero-variance cases |
-| FUN-001 | Confirmed missing staged-capital handoff; design correction above |
+| FUN-001 | Implemented durable reviewed-capital handoff; see regression tests and release validation |
 | FUN-002 | Historical reconstruction currently carries present attribution and reconstructs primary physical holdings; examine multi-slice semantics |
 | FUN-003 | Domain permits zero-position Purpose; loaders require capital evidence |
 | FUN-004 | Review replacement of an outstanding transition manifest and replay/reconciliation boundaries |
@@ -168,3 +168,7 @@ The baseline CI recorded 409 passing tests on 2026-10-01. Tests establish observ
 | DOC | Separate stable rationale from release-specific validation, stale paths and duplicated historical appendices |
 
 The engineering objective is to preserve intent, challenge implementation, and eliminate unnecessary complexity. Do not treat smaller source size, fewer files or fewer tests as independent measures of success.
+
+### FUN-001 implementation record
+
+The new `data/lfs/reviewed_capital.json` publication preserves the reviewed capital in cents and exact reconciled TARGET allocation, along with the as-of, revision and Position, intent and FINAL hashes. LTS validates this input before constructing formation intent. No-op reviews preserve exact CURRENT amounts; transfers carry each Purpose's sub-cent valuation remainder, and a fully released Purpose receives exactly zero. Cumulative cent-rounded acquisitions conserve the staging pool. A PREPARING publication blocks LTS after an interrupted commit; recovery is deliberate, not automatic. Legacy archives require an explicit CLI opt-in if the publication is absent. Stale publications never fall back. Existing FINAL winners and lot-lock/cascade rules are unchanged. Later promotion of retained Purpose attribution and transition-manifest lifecycle remain separate investigations.
