@@ -38,9 +38,9 @@ def saved(paths):
     return json.loads(paths["manifest_path"].read_text())["orders"]
 
 
-def mapping(tmp_path, rows="ORD-001,ACTUAL,62.4,12480,2026-09-08\n"):
+def mapping(tmp_path, rows="ORD-001,ACTUAL,62.4,12480,2026-09-08,PURCHASE\nORD-001,,,,,CLOSE\n"):
     p = tmp_path/"settlement_mapping.csv"
-    p.write_text("order_id,actual_folio,actual_units,actual_amount,settled_date\n"+rows)
+    p.write_text("order_id,actual_folio,actual_units,actual_amount,settled_date,leg\n"+rows)
     return p
 
 
@@ -54,7 +54,7 @@ def test_redemption_observed_without_second_debit_or_fabricated_purchase(tmp_pat
     result = reconcile(**paths)
     assert result.fulfilled == result.fulfilled_this_run == 1
     assert result.settled == 0 and not result.positions_changed
-    assert saved(paths)[0]["redemption_evidence"]["units"] == "-25"
+    assert saved(paths)[0]["redemption_evidence"][0]["transaction"]["units"] == "-25"
     assert "purchase_evidence" not in saved(paths)[0]
     assert before == [paths[k].read_bytes() for k in ("positions_path", "transactions_path")]
     manifest = paths["manifest_path"].read_bytes()
@@ -73,9 +73,11 @@ def test_actual_purchase_units_and_real_folio_from_cas_not_source_units(tmp_path
     result = reconcile(**paths, settlement_mapping_path=mapping(tmp_path))
     row = saved(paths)[0]
     assert result.settled == result.settled_this_run == 1 and not result.positions_changed
-    assert row["settled_units"] == "62.4" and row["settled_amount"] == "12480"
-    assert row["actual_folio"] == "ACTUAL" and row["target_folio"].startswith("NEW_FOLIO_")
-    assert row["purchase_evidence"]["units"] == "62.4"
+    assert row["execution_progress"]["purchased_units"] == "62.4"
+    assert row["execution_progress"]["recorded_purchase_amount"] == "12480"
+    assert row["execution_progress"]["recorded_amount_difference"] == "20"
+    assert row["purchase_evidence"][0]["folio"] == "ACTUAL" and row["target_folio"].startswith("NEW_FOLIO_")
+    assert row["purchase_evidence"][0]["units"] == "62.4"
     assert paths["positions_path"].read_bytes() == before
     manifest = paths["manifest_path"].read_bytes()
     assert reconcile(**paths, settlement_mapping_path=mapping(tmp_path)).settled_this_run == 0
@@ -108,7 +110,7 @@ def test_one_purchase_cannot_settle_two_orders(tmp_path):
     paths = book(tmp_path, orders=orders, transactions=OPENING+REDEMPTION+PURCHASE, positions=SOURCE+TARGET)
     before = paths["manifest_path"].read_bytes()
     with pytest.raises(ValueError, match="already linked"):
-        reconcile(**paths, settlement_mapping_path=mapping(tmp_path, "ORD-001,ACTUAL,62.4,12480,2026-09-08\nORD-002,ACTUAL,62.4,12480,2026-09-08\n"))
+        reconcile(**paths, settlement_mapping_path=mapping(tmp_path, "ORD-001,ACTUAL,62.4,12480,2026-09-08,PURCHASE\nORD-002,ACTUAL,62.4,12480,2026-09-08,PURCHASE\n"))
     assert paths["manifest_path"].read_bytes() == before
 
 
@@ -147,7 +149,7 @@ def test_settled_mapping_immutable(tmp_path):
     reconcile(**paths, settlement_mapping_path=mapping(tmp_path))
     before = paths["manifest_path"].read_bytes()
     with pytest.raises(ValueError, match="Cannot change"):
-        reconcile(**paths, settlement_mapping_path=mapping(tmp_path, "ORD-001,ACTUAL,62.5,12480,2026-09-08\n"))
+        reconcile(**paths, settlement_mapping_path=mapping(tmp_path, "ORD-001,ACTUAL,62.5,12480,2026-09-08,PURCHASE\n"))
     assert paths["manifest_path"].read_bytes() == before
 
 
@@ -170,3 +172,40 @@ def test_cas_import_then_reconcile_preserves_observed_units(tmp_path):
     rows = read_positions(paths["positions_path"])
     assert {(p.id.folio, str(p.units), p.purpose) for p in rows} == {
         ("F1", "75", "A"), ("ACTUAL", "62.4", None)}
+
+
+
+def test_staggered_both_legs_interleave_and_close_explicitly(tmp_path):
+    first_sale = "2026-09-07,Redemption,Amma,F1,SRC,-10,-5000,500,first sale\n"
+    first_buy = "2026-09-08,Purchase,Appanna,ACTUAL,TGT,20,4000,200,first buy\n"
+    paths = book(tmp_path, transactions=OPENING+first_sale+first_buy,
+                 positions="Amma,F1,SRC,slice-1,90,500,45000,A\nAppanna,ACTUAL,TGT,slice-1,20,200,4000,\n")
+    first_mapping = "ORD-001,ACTUAL,20,4000,2026-09-08,PURCHASE\n"
+    result = reconcile(**paths, settlement_mapping_path=mapping(tmp_path, first_mapping))
+    assert result.partial == 1
+    assert result.progress[0]["remaining_units"] == "15"
+    assert result.progress[0]["recorded_amount_difference"] == "1000"
+    second_sale = "2026-09-09,Redemption,Amma,F1,SRC,-15,-7650,510,second sale\n"
+    second_buy = "2026-09-10,Purchase,Appanna,ACTUAL,TGT,42,8400,200,second buy\n"
+    paths["transactions_path"].write_text(HEADER+OPENING+first_sale+first_buy+second_sale+second_buy)
+    paths["positions_path"].write_text(POSITION_HEADER+SOURCE+"Appanna,ACTUAL,TGT,slice-1,62,200,12400,\n")
+    rows = first_mapping+"ORD-001,ACTUAL,42,8400,2026-09-10,PURCHASE\n"
+    result = reconcile(**paths, settlement_mapping_path=mapping(tmp_path, rows))
+    assert result.fulfilled == 1 and result.settled == 0
+    assert result.progress[0]["recorded_amount_difference"] == "250"
+    assert result.progress[0]["purchased_units"] == "62"
+    result = reconcile(**paths, settlement_mapping_path=mapping(tmp_path, rows+"ORD-001,,,,,CLOSE\n"))
+    assert result.settled == 1
+    assert len(saved(paths)[0]["redemption_evidence"]) == 2
+    assert len(saved(paths)[0]["purchase_evidence"]) == 2
+    assert any("difference" in issue for issue in result.unresolved)
+    before = paths["manifest_path"].read_bytes()
+    assert reconcile(**paths, settlement_mapping_path=mapping(tmp_path, rows+"ORD-001,,,,,CLOSE\n")).settled_this_run == 0
+    assert paths["manifest_path"].read_bytes() == before
+
+
+def test_duplicate_mapping_row_rejected_even_with_decimal_spelling_difference(tmp_path):
+    paths = book(tmp_path, transactions=OPENING+REDEMPTION+PURCHASE, positions=SOURCE+TARGET)
+    rows = "ORD-001,ACTUAL,62.4,12480,2026-09-08,PURCHASE\nORD-001,ACTUAL,62.40,12480.00,2026-09-08,PURCHASE\n"
+    with pytest.raises(ValueError, match="Duplicate settlement mapping"):
+        reconcile(**paths, settlement_mapping_path=mapping(tmp_path, rows))

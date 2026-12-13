@@ -2,7 +2,7 @@
 import pytest
 
 from lps.reconciliation import reconcile
-from test_lps_reconciliation import book, order, saved, OPENING, SOURCE, HEADER, POSITION_HEADER
+from test_lps_reconciliation import book, order, saved, mapping, OPENING, SOURCE, HEADER, POSITION_HEADER
 
 
 def make(tmp_path, quantities, redemptions):
@@ -16,9 +16,9 @@ def make(tmp_path, quantities, redemptions):
 
 
 @pytest.mark.parametrize("quantities,redemptions,count", [
-    ([10,20,30], [("07",10,"one")], 1),
+    ([10,20,30], [("07",10,"one")], 0),
     ([10,20,30], [("07",60,"all")], 3),
-    ([10,20,40], [("07",30,"unique subset")], 2),
+    ([10,20,40], [("07",30,"possible subset")], 0),
     ([10,10], [("07",10,"equal orders")], 0),
     ([10,20,30], [("07",30,"exact or subset")], 0),
     ([10,20], [("07",10,"first"),("08",10,"second")], 0),
@@ -35,15 +35,17 @@ def test_matching_only_when_unique(tmp_path, quantities, redemptions, count):
         assert result.unresolved
 
 
-def test_staggered_execution_consumes_each_redemption_once(tmp_path):
-    paths = make(tmp_path, [10,20,40], [("07",30,"first")])
-    assert reconcile(**paths).fulfilled == 2
+def test_explicit_mapping_resolves_shared_source_and_staggered_execution(tmp_path):
+    paths = make(tmp_path, [10,20,40], [("07",10,"first"),("08",20,"second")])
+    assert reconcile(**paths).fulfilled == 0
+    rows = "ORD-001,F1,10,,2026-09-07,REDEEM\nORD-002,F1,20,,2026-09-08,REDEEM\n"
+    assert reconcile(**paths, settlement_mapping_path=mapping(tmp_path, rows)).fulfilled == 2
     old = saved(paths)
     ledger = paths["transactions_path"]
-    ledger.write_text(ledger.read_text()+"2026-09-09,Redemption,Amma,F1,SRC,-40,,,second\n")
+    ledger.write_text(ledger.read_text()+"2026-09-09,Redemption,Amma,F1,SRC,-40,,,third\n")
     paths["positions_path"].write_text(POSITION_HEADER+"Amma,F1,SRC,slice-1,30,500,15000,A\n")
-    assert reconcile(**paths).fulfilled_this_run == 1
-    rows = saved(paths)
-    assert rows[:2] == old[:2]
-    assert rows[2]["redemption_evidence"]["date"] == "2026-09-09"
+    assert reconcile(**paths, settlement_mapping_path=mapping(tmp_path, rows)).fulfilled_this_run == 1
+    result = saved(paths)
+    assert result[:2] == old[:2]
+    assert result[2]["redemption_evidence"][0]["transaction"]["date"] == "2026-09-09"
     assert reconcile(**paths).fulfilled_this_run == 0
