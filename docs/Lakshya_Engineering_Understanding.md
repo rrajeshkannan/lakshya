@@ -1,0 +1,170 @@
+# Lakshya — Engineering understanding and design rationale
+
+**Record date:** 2026-12-13  
+**Source baseline:** [Production v1.0.0, fe2daac](https://github.com/rrajeshkannan/lakshya/tree/fe2daacb4ad6dc6c68d64677abd66209bc5c457d)  
+**Status:** Design rationale recovered during the post-production engineering review; owner-confirmed decisions are distinguished from proposed changes and open investigations.
+
+This companion explains *why* Lakshya works as it does. It does not supersede the [Domain Model](Lakshya_Domain_Model.md), [Architecture](Lakshya_Architecture.md), [Pipeline Sequence](Lakshya_Pipeline_Sequence.md), or [HowTo](Lakshya_HowTo.md). Actual release evidence belongs in [Current Status](Lakshya_Current_Status.md). Preserve this rationale when changing implementation; do not infer that every current behaviour is necessarily intended.
+
+## 1. A closed-loop system, not merely a portfolio optimizer
+
+Lakshya separates knowledge and authority. LPS observes, LFS forms, LTS transitions. A bounded context exposes the knowledge its consumer earns the need for, rather than everything its producer knows. The human establishes Purpose intent, approves proposals and executes outside the system.
+
+```mermaid
+flowchart TD
+    H["Human: intent and acceptance"]
+    E["External evidence: CAS / NAV"]
+    P["LPS: factual Positions and Transactions"]
+    F["LFS: analytical formation"]
+    T["LTS: constrained transition"]
+    X["External execution"]
+    E --> P
+    H -->|"Accepted attribution"| P
+    P -->|"C1: Formation evidence + later Purpose capital"| F
+    P -->|"C2: Transition evidence"| T
+    H -->|"Purpose intent and review"| F
+    F -->|"C3: Formation intent"| T
+    T -->|"C4: Non-authoritative proposal"| H
+    H --> X
+    X -->|"New source evidence"| E
+    H -->|"C5: Reconciliation / promotion"| P
+```
+
+A physical holding is Investor + Folio + ISIN; an established Position adds Slice. Transactions and valuations are factual evidence, whereas accepted Purpose attribution is human authority. LTS proposals do not establish actual ownership, tax facts or folio identities.
+
+## 2. The analytical chain: introduce information only when earned
+
+```mermaid
+flowchart TD
+    A["Human-admitted Funds and historical NAV"]
+    B["FUND: intrinsic Elevation and Protection"]
+    C["TEAM: singleton / twin / trio collective trajectories"]
+    D["COMPOSITION: positive 5% weight grid; global frontier"]
+    E["MISSION: Purpose requirement and Protection frontier"]
+    F["FINAL: compromise programming"]
+    G["Purpose Staging: human review and conservation"]
+    H["Historical persistence and TARGET intent"]
+    A --> B --> C --> D --> E --> F --> G --> H
+    P["LPS factual Purpose capital"] --> E
+    I["Human target, horizon, monthly plan"] --> E
+```
+
+| Stage | Question | Method |
+|---|---|---|
+| FUND | How has each Fund behaved intrinsically? | Rolling CAGR (3, 5, 7, 10 years; seven comparison metrics per horizon) and 12 drawdown severity dimensions; conservative Pareto gate |
+| TEAM | What combinations merit further examination? | Common observation period; native collective NAV; 40-dimensional frontier |
+| COMPOSITION | Which explicit weight combinations survive? | Positive 5% simplex; 1 / 19 / 171 allocations for singleton / twin / trio; persisted fingerprints; global frontier |
+| MISSION | Can this historical behavioural terrain serve a Purpose? | Required annual return versus historical upper return, then Protection-only Pareto comparison; open-ended Purposes use a 7-year horizon |
+| FINAL | Which qualified candidate is the best practical compromise? | Population-relative desirability, Utopia, primary L2 distance and robustness diagnostics |
+| Purpose Staging | What changes does the human accept? | Separate capital and monthly SIP pools; iterative releases and acquisitions; explicit commit |
+
+### Owner-confirmed decision AD-001: preserve native NAV progression
+
+At FUND, each Fund is analyzed on its own historical progression; no benchmark or common starting NAV is imposed. Rolling CAGR uses the most recent observation on or before the requested lookback date. Protection is relative to that Fund's own running high-water mark.
+
+At TEAM, the current model sums members' native NAVs. At COMPOSITION, it sums native NAVs multiplied by the declared weights. Both align on the common period of observed history, using the last known observation on or before each timeline date. Normalizing NAV data means validating dates, ordering and numeric values, not rebasing price levels.
+
+The owner explicitly reconfirmed on 2026-12-13 that native progression and existing aggregation are intentional, established through prior analytical exploration. Do not introduce a common-baseline rebasing factor or alter these equations as a routine refactor.
+
+Precision note: an individual Fund's return and drawdown ratios are invariant to a constant rescaling of its NAV; the native-NAV aggregate generally is not invariant to independently rescaling one constituent. Native-NAV weighted trajectories are not identical to a conventional initial-capital-weighted buy-and-hold return calculation. This is an acknowledged property of the chosen analytical representation, not authority to change it. MAT-001 is closed as a design decision; any different economic interpretation would require a separately agreed analytical specification and full downstream impact assessment.
+
+Source: [rolling returns](../python/core/rolling_returns.py), [Protection](../python/core/drawdown_severity.py), [TEAM timeline](../python/lfs/mission/team_analysis/collective_timeline.py), [COMPOSITION timeline](../python/lfs/mission/team_analysis/composition_timeline.py), [TEAM tests](../python/tests/lfs/test_collective_timeline.py).
+
+### Pareto dominance: preserve incomplete knowledge
+
+For each declared dimension the candidate must be no worse than the alternative, and strictly better in at least one. Missing evidence (represented by None) blocks dominance. No subjective scoring weights are introduced. FUND uses a complete candidate-set comparison; TEAM and COMPOSITION use streaming accumulation to reduce memory. Non-finite-value handling remains a separate review item.
+
+## 3. Compromise programming — the central decision fulcrum
+
+FINAL operates only on MISSION survivors. It does not recreate the upstream gates. It uses seven Elevation dimensions at the longest supported horizon not beyond the Purpose horizon, and twelve native Protection dimensions. Coordinates are relative to the survivor population; reverse the direction of adverse metrics and remove non-informative constant axes. The primary rule is minimum unweighted L2 distance to the Utopia Point, with deterministic secondary ordering. L-infinity measures worst-spoke regret; the joint frontier, Lp sweep, leave-one-spoke analysis and deterministic bootstrap are diagnostic, not additional elimination gates or forecasts.
+
+```mermaid
+flowchart LR
+    A["MISSION survivors"] --> B["7 Elevation + 12 Protection axes"]
+    B --> C["Population-relative desirability"]
+    C --> D["Remove zero-variance axes"]
+    D --> E["Regret = 1 - desirability"]
+    E --> F["Primary L2 ordering"]
+    E --> G["L-infinity / Lp / spoke / bootstrap diagnostics"]
+    F --> H["Selected formation"]
+    G -. "Explain robustness" .-> H
+```
+
+A required return within historical observed terrain is not a probability of goal success, and bootstrap win frequency is not a forecast of future returns.
+
+**Owner-confirmed decision AD-002 (2026-12-13):** A sole MISSION survivor is the trivial FINAL selection. It must not fail merely because a comparison population of one has zero informative spokes. Report an explicit singleton status and distinguish absent comparative diagnostics from a numerical zero or a claim of robust superiority. Existing evidence validation remains intact. Multiple indistinguishable candidates are a different case requiring separate review.
+
+Source: [FINAL implementation](../python/lfs/final/compromise_programming.py).
+
+## 4. Resilience is essential complexity
+
+**Owner-confirmed direction AD-003 (2026-12-13):** Meaningful decomposition should be extended wherever justified, not reversed simply to reduce file count. The central motivations are checkpoint provenance and recovery semantics, parallel computation, and shared as-of integrity. Observability, deterministic identity, worker serialization, independent failure isolation and resource efficiency support these central properties.
+
+```mermaid
+flowchart LR
+    A["Compute independent evidence"] --> B["Persist output"]
+    B --> C["Publish completion marker with provenance"]
+    C --> D{"Validate inputs, as-of and output"}
+    D -->|"Valid"| E["Consume or reuse"]
+    D -->|"Missing / invalid"| A
+```
+
+Composition evidence is expensive. A restart must reuse only valid evidence and recompute invalid or missing work. A cache index is not the authority for evidence validity. Stage extraction must preserve process-pool safety, checkpoint semantics and forensic logs. An explicit runtime context may simplify wiring if it demonstrably preserves these invariants; do not introduce a generic framework without evidence.
+
+Source: [decomposition history](architecture/resilient_pipeline_decomposition.md), [completion markers](../python/lfs/mission/stage_checkpoint.py), [resilient pipeline](../python/lfs/mission/resilient_pipeline.py).
+
+## 5. Open functional investigation FUN-001: approved capital does not reach TARGET
+
+**Confirmed static trace at the source baseline.** No production run or personal financial data is needed to expose the gap.
+
+1. The staging adapter seeds working capital from valued LPS Positions, rounded to cents for the review workspace.
+2. Each review turn releases and reallocates capital and SIP independently; the staged value participates in recalculated achievability.
+3. Commit requires both pools to be empty. It writes only name, due, desired and monthly_plan to the authoritative intent file; approved staged value survives in the dated output workspace but is not a durable input consumed by LTS.
+4. The annual historical snapshot is a human Git persistence boundary, not a bridge that transforms staged capital into TARGET.
+5. LTS reads the intent file, FINAL summary and validated CURRENT Positions. Its formation-intent builder derives target_capital again from factual LPS Position attribution. Consequently the committed SIP changes are preserved, but a capital redistribution has no direct effect on TARGET capital.
+6. The allocation cascade checks that total target capital equals total current supply; it cannot recover the omitted human decision.
+
+```mermaid
+flowchart TD
+    A["LPS current: A=100, B=100"] --> B["Stage: release 20 from A; acquire 20 in B"]
+    B --> C["Commit: A=80, B=120 in workspace"]
+    C --> D["Authoritative intent: no capital field"]
+    D --> E["LTS reads LPS capital again"]
+    A --> E
+    E --> F["Current implementation TARGET: A=100, B=100"]
+    C -. "Missing approved target-capital contract" .-> G["Intended TARGET: A=80, B=120"]
+```
+
+Illustrative units only. A proposed correction must keep LPS factual Position attribution unchanged until source evidence and human acceptance establish the actual transition. The existing intent-only Purpose file should not gain a second factual capital field.
+
+### Proposed correction (not implemented in this change)
+
+Extend C3 Formation Intent with a durable, explicit reviewed target-capital allocation (or exact reallocation deltas). Bind it to the as-of, committed staging revision, source Position evidence, committed intent and selected FINAL evidence. Keep economic CURRENT and reviewed TARGET capital separate in the LTS builder. Validate purpose coverage, finite/nonnegative amounts, total capital conservation, and provenance; do not silently fall back to the old allocation if a committed allocation is missing or stale. Define a deliberate legacy/no-redistribution path for existing production archives. Use Decimal and an explicit residual policy so cent-rounded staging values reconcile with exact LPS valuation rather than causing false conservation failures. The target artifact must survive clearing output and must not automatically update LPS.
+
+Before implementation, establish how a newly committed allocation interacts with FINAL's previous qualification and the reviewer's accepted observed-terrain status; preserve the human gate rather than silently rerunning selection. Verify the cascade and reconciliation across a transferred-capital scenario.
+
+Acceptance scenarios: unchanged allocation; nonzero capital transfer with unchanged SIP; SIP-only adjustment; fully funded zero-capital Purpose where allowed; stale/missing/corrupted provenance; rounding residual; uncommitted staging; restart and idempotence; locked holdings; preservation of factual LPS files; and full production regression.
+
+Sources: [staging adapter](../python/lfs/purpose_staging/purpose_staging_adapter.py), [staging](../python/lfs/purpose_staging/staging.py), [HowTo](Lakshya_HowTo.md), [formation intent](../python/lts/formation_intent.py), [LTS runner](../python/lts/runner.py), [cascade](../python/lts/allocation_cascade.py).
+
+## 6. Review discipline and remaining questions
+
+The baseline CI recorded 409 passing tests on 2026-10-01. Tests establish observed contracts, not the completeness of the domain specification. No local production run has been performed during this review.
+
+| ID | Status / question |
+|---|---|
+| MAT-001 | Closed by owner decision AD-001; preserve native NAV aggregation |
+| MAT-002 | Review non-finite values in dominance and NAV validation |
+| MAT-003 | Owner-approved singleton correction; separately examine one-spoke and multi-candidate zero-variance cases |
+| FUN-001 | Confirmed missing staged-capital handoff; design correction above |
+| FUN-002 | Historical reconstruction currently carries present attribution and reconstructs primary physical holdings; examine multi-slice semantics |
+| FUN-003 | Domain permits zero-position Purpose; loaders require capital evidence |
+| FUN-004 | Review replacement of an outstanding transition manifest and replay/reconciliation boundaries |
+| ENG-001 | Preserve resilience-led decomposition; assess dependency wiring and extend decomposition selectively |
+| ENG-002 | Review repeated Purpose-capital aggregation |
+| ENG-003 | Review duplicate FUND audit calculation |
+| ENG-004 | Review legacy NAV compatibility boundary |
+| ENG-005/006 | Review repeated atomic writers and multi-file commit consistency |
+| DOC | Separate stable rationale from release-specific validation, stale paths and duplicated historical appendices |
+
+The engineering objective is to preserve intent, challenge implementation, and eliminate unnecessary complexity. Do not treat smaller source size, fewer files or fewer tests as independent measures of success.

@@ -45,7 +45,7 @@ DATA_DIR = PROJECT_ROOT / "data"
 FINGERPRINT_DIR = PROJECT_ROOT / "output" / "fingerprints" / "composition"
 OUTPUT_DIR = PROJECT_ROOT / "output"
 
-FINAL_CONTRACT_VERSION = "1"
+FINAL_CONTRACT_VERSION = "2"
 DEFAULT_BOOTSTRAP_RESAMPLES = 5000
 DEFAULT_BOOTSTRAP_SEED = 20260906
 DEFAULT_LP_VALUES = tuple(round(1.0 + 0.25 * i, 2) for i in range(37))
@@ -177,7 +177,7 @@ def build_purpose_surface(
         for axis in selected
         if not np.isclose(raw[axis].max(), raw[axis].min(), rtol=0.0, atol=1e-12)
     ]
-    if not varying_axes:
+    if not varying_axes and len(raw) != 1:
         raise ValueError("FINAL surface has no varying dimensions")
 
     signatures = pd.DataFrame(index=raw.index)
@@ -428,6 +428,30 @@ def analyze_purpose(
         identities, purpose_horizon_years, fingerprint_root
     )
     axes = tuple(axis_metadata.loc[axis_metadata["included_in_final"], "axis"].tolist())
+    if bootstrap_resamples <= 0:
+        raise ValueError("resamples must be positive")
+    if len(signatures) == 1:
+        # A sole qualified survivor needs no comparative geometry or resampling.
+        # Undefined comparative measurements remain absent, not zero or 100%.
+        results = signatures[["composition"]].assign(
+            l2_distance=None, linf_distance=None, l2_rank=1, linf_rank=1,
+            worst_spoke=None, worst_spoke_distance=None, winner=True,
+        )
+        return FinalAnalysis(
+            purpose=purpose,
+            purpose_horizon_years=purpose_horizon_years,
+            nominal_elevation_horizon_years=horizon,
+            population_size=1,
+            axes=axes,
+            signatures=signatures,
+            distances=signatures[["composition"]].copy(),
+            results=results,
+            lnorm_sweep=pd.DataFrame(),
+            leave_one_spoke=pd.DataFrame(),
+            bootstrap=pd.DataFrame(),
+            joint_frontier=results.copy(),
+            axis_metadata=axis_metadata,
+        )
     distances = distance_from_utopia(signatures, axes)
     results = score_compromises(distances, axes)
     sweep = lnorm_sweep(distances, axes)
@@ -484,7 +508,8 @@ def write_analysis(analysis: FinalAnalysis, output_dir: Path = OUTPUT_DIR) -> di
     _atomic_csv(paths["frontier"], analysis.joint_frontier)
 
     winner = analysis.results.iloc[0]
-    bootstrap_winner = analysis.bootstrap.loc[
+    singleton = analysis.population_size == 1
+    bootstrap_winner = None if singleton else analysis.bootstrap.loc[
         analysis.bootstrap["composition"] == winner["composition"]
     ].iloc[0]
     summary = pd.DataFrame(
@@ -500,9 +525,10 @@ def write_analysis(analysis: FinalAnalysis, output_dir: Path = OUTPUT_DIR) -> di
                 "primary_linf_distance": winner["linf_distance"],
                 "primary_worst_spoke": winner["worst_spoke"],
                 "joint_frontier_size": len(analysis.joint_frontier),
-                "bootstrap_resamples": int(bootstrap_winner["resamples"]),
-                "bootstrap_seed": int(bootstrap_winner["seed"]),
-                "bootstrap_primary_winner_win_pct": float(bootstrap_winner["bootstrap_win_pct"]),
+                "selection_status": "singleton_survivor" if singleton else "comparative",
+                "bootstrap_resamples": 0 if singleton else int(bootstrap_winner["resamples"]),
+                "bootstrap_seed": None if singleton else int(bootstrap_winner["seed"]),
+                "bootstrap_primary_winner_win_pct": None if singleton else float(bootstrap_winner["bootstrap_win_pct"]),
                 "contract_version": FINAL_CONTRACT_VERSION,
             }
         ]
