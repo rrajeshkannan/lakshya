@@ -9,6 +9,8 @@ import pytest
 
 from lfs.final.compromise_programming import (
     _bootstrap_percentile_coordinate,
+    analyze_purpose,
+    write_analysis,
     build_purpose_surface,
     distance_from_utopia,
     joint_l2_linf_frontier,
@@ -181,3 +183,44 @@ def test_bootstrap_percentile_coordinate_uses_average_ties():
     coordinates = _bootstrap_percentile_coordinate(population, sampled)
 
     assert np.allclose(coordinates, [0.0, 0.75, 1.0])
+
+def test_singleton_is_trivial_final_selection_with_absent_diagnostics(tmp_path: Path):
+    identities = _write_population(tmp_path, count=1)
+    analysis = analyze_purpose("Test", identities, 7, fingerprint_root=tmp_path)
+    assert analysis.population_size == 1
+    assert analysis.axes == ()
+    assert analysis.results.iloc[0]["composition"] == identities[0]
+    assert bool(analysis.results.iloc[0]["winner"])
+    assert pd.isna(analysis.results.iloc[0]["l2_distance"])
+    assert pd.isna(analysis.results.iloc[0]["linf_distance"])
+    assert analysis.bootstrap.empty
+    assert analysis.lnorm_sweep.empty
+    assert analysis.leave_one_spoke.empty
+    assert analysis.joint_frontier["composition"].tolist() == identities
+    paths = write_analysis(analysis, tmp_path / "output")
+    summary = pd.read_csv(paths["summary"]).iloc[0]
+    assert summary["selection_status"] == "singleton_survivor"
+    assert summary["primary_winner"] == identities[0]
+    assert summary["informative_spoke_count"] == 0
+    assert summary["bootstrap_resamples"] == 0
+    assert pd.isna(summary["bootstrap_primary_winner_win_pct"])
+
+
+def test_singleton_still_requires_complete_evidence(tmp_path: Path):
+    identities = _write_population(tmp_path, count=1)
+    path = tmp_path / f"{identities[0]}.json"
+    payload = json.loads(path.read_text())
+    payload["elevation"]["rolling_7y"]["minimum"] = None
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ValueError, match="incomplete evidence"):
+        analyze_purpose("Test", identities, 7, fingerprint_root=tmp_path)
+
+
+def test_multiple_identical_candidates_remain_a_distinct_error(tmp_path: Path):
+    identities = _write_population(tmp_path, count=2)
+    for identity in identities:
+        (tmp_path / f"{identity}.json").write_text(
+            json.dumps(_payload(identity, 1.0)), encoding="utf-8"
+        )
+    with pytest.raises(ValueError, match="no varying dimensions"):
+        analyze_purpose("Test", identities, 7, fingerprint_root=tmp_path)

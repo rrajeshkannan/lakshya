@@ -397,6 +397,7 @@ LTS artifacts remain a human review plan. They do not execute transactions and t
 
 The existing documents retain their original detail and remain the primary references:
 
+- [Engineering understanding and design rationale](docs/Lakshya_Engineering_Understanding.md) — recovered systemic knowledge, owner-confirmed analytical decisions, diagrams and open contract investigations.
 - `docs/Lakshya_Architecture.md` — complete production architecture and cross-context contracts.
 - `docs/Lakshya_Domain_Model.md` — bounded contexts, ubiquitous language, and invariants.
 - `docs/Lakshya_HowTo.md` — practical operating procedures and review gates.
