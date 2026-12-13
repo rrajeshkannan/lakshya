@@ -43,7 +43,7 @@ from lfs.layout import (
     purpose_capital_as_of_path,
     purpose_intent_path,
 )
-from lps.capital_observation import observe_purpose_capital
+from lps.purpose_capital import observe_purpose_capital
 from .pipeline_inputs import load_fund_histories
 from lfs.mission.team_analysis.composition import Composition, composition_identity
 from lfs.mission.team_analysis.composition_fingerprint import CompositionFingerprint
@@ -178,7 +178,7 @@ def _load_purpose_capital_as_of(formation_as_of: date) -> tuple[dict[str, Decima
         formation_as_of, positions_path=CURRENT_POSITIONS_PATH,
         transactions_path=TRANSACTIONS_PATH, nav_dir=NAV_DIR,
     )
-    inputs = {"capital_contract": "1", **observation.source_hashes}
+    inputs = {"capital_contract": "2", **observation.source_hashes}
     if not is_valid_csv_checkpoint(path, stage="lps_purpose_capital", as_of=as_of, inputs=inputs):
         write_csv_checkpoint(
             path, [{"purpose": name, "capital": str(value)}

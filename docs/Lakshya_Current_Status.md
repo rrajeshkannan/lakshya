@@ -51,7 +51,7 @@ python -m lfs.review_runner init --as-of 2026-09-30
 python -m lts.runner --as-of 2026-09-30
 ```
 
-The CAS runner replaces that investor's transactions, reconstructs unit balances, and keeps Purpose attribution. It does not fetch NAV or write market value. `python -m lps.runner` then ensures `data/nav/` covers the as-of date, reprices `data/lps/positions.csv`, and reconciles the transition manifest. Run it before LFS. LFS requests an on-demand LPS capital projection at the observation date and checkpoints `output/audits/purpose_capital_as_of_<date>.csv`, and it stamps `data/lfs/purpose_summaries.csv` and `data/lfs/manifest.json`. LTS reads that stamp and refuses a different `--as-of`. It also writes `data/lps/transition_manifest.json`. A later `lps.runner` reconciles that new manifest; the valuation date it prints is the date you passed.
+The CAS runner replaces that investor's transactions, reconstructs unit balances, and keeps Purpose attribution. It does not fetch NAV or write market value. `python -m lps.runner` then ensures `data/nav/` covers the as-of date, reprices `data/lps/positions.csv`, and reconciles the transition manifest. Run it before LFS. LFS validates the current valued book at the common review date through the LPS capital projection and checkpoints `output/audits/purpose_capital_as_of_<date>.csv`, and it stamps `data/lfs/purpose_summaries.csv` and `data/lfs/manifest.json`. LTS reads that stamp and refuses a different `--as-of`. It also writes `data/lps/transition_manifest.json`. A later `lps.runner` reconciles that new manifest; the valuation date it prints is the date you passed.
 
 A normal LFS rerun reuses valid checkpoints under `output/`. Delete `output/*` only for a forced clean rebuild.
 

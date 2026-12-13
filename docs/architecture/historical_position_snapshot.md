@@ -1,31 +1,31 @@
-# LPS Purpose-capital observation at T
+# LPS Purpose-capital projection for annual review
 
 ## Contract (supersedes the former LFS Position snapshot)
 
-LPS owns factual NAV and transaction evidence, accepted Position identities and valuation. LFS supplies the human-selected observation date T, not a Position reconstruction algorithm.
+LPS owns current established Positions, accepted Slices, Transactions and NAV evidence. LFS uses the analytical observation date T for NAV statistics and Purpose horizon. For the normal annual exercise, the current LPS book must also be valued at T; this prevents inconsistent capital between LFS and LTS.
 
 ```text
-LPS: Transactions through T + accepted attribution + NAV at T
-                       |
-                       v
-            Purpose -> observed capital
-                       |
-LFS: human intent + horizon + monthly plan -> MISSION Achievability
+Latest established LPS Positions (accepted attribution)
+              |
+              v
+Validate current units against Transactions and NAV/value at T
+              |
+              v
+Aggregate already-valued capital by Purpose
+              |
+              v
+LFS MISSION Achievability + human intent
 ```
 
-LPS exposes a read-only, on-demand `observe_purpose_capital(T, ...)` contract. It verifies the existing physical book against the full transaction ledger, reconstructs physical units through T, preserves unambiguous accepted Slices, values them with NAV at or before T, and aggregates exact Decimal amounts by Purpose. It does not modify the authoritative book or create attribution. Active unattributed holdings block the observation. LFS supplies zero capital for declared Purposes with no Positions.
+The existing LPS capital aggregator is date-agnostic. The read-only `observe_purpose_capital` wrapper validates the current book's balances, confirms that the persisted NAV and values equal the applicable NAV and values at T, then calls the existing aggregator. It refuses later unit-bearing Transactions or stale valuation rather than building a second book. Run the normal LPS valuation step first. No historical unit reconstruction, historical Purpose attribution, or effective-dated replay is required. Latest accepted attribution always applies. The date check concerns physical/valuation consistency, not attribution history.
 
-The existing single-primary-Slice historical path carries current accepted attribution when no known later acceptance contradicts it; this is not evidence of the historical effective date. Requests preceding known acceptance boundaries, or historical shared holdings with subsequent unit movements, stop rather than guess. For an older boundary, use the corresponding archived LPS evidence. Full effective-dated attribution replay remains a separate debt.
+## Checkpoints
 
-## Checkpoint and resume
+LFS persists only `output/audits/purpose_capital_as_of_<date>.csv` (purpose, capital) with date and source hashes in the completion marker. MISSION depends on this projection and human intent; FINAL uses the same prepared Purpose inputs. FUND/TEAM/COMPOSITION/GLOBAL remain independent of existing holdings. The former full Position snapshot is no longer generated. LTS receives the full current Position book directly from LPS.
 
-The LFS runner checkpoints only the capital projection at `output/audits/purpose_capital_as_of_<YYYY-MM-DD>.csv` (purpose, capital). Its completion marker binds date, contract version, source Positions, Transactions, NAV and known attribution receipt hashes, and output bytes. MISSION provenance incorporates the exact capital checkpoint and marker plus Purpose intent. GLOBAL fingerprint/frontier inputs do not change. FINAL receives the same Purpose inputs from the MISSION run, not a second current-book capital projection.
+Historical analytical NAV cutoffs are not historical portfolio backtests. A full annual formation/transition exercise uses a common current observation boundary. An arbitrary older NAV cutoff with newer physical Transactions is not a valid current review boundary. Existing historical artifacts can be retained for audit; no authoritative LPS data is removed.
 
-The old `positions_as_of_<date>.csv` is legacy historical output and is no longer produced or consumed by the production LFS runner. Existing evidence can be retained. No extra CLI step is needed.
-
-LTS independently receives full accepted Position and transaction evidence directly from LPS, and reviewed formation intent from LFS. LFS is not an intermediary for LTS factual inputs.
-
-The following dated appendix is preserved as historical implementation evidence, not a description of the current contract.
+The dated appendix below is historical implementation evidence, not the current contract.
 
 ---
 
