@@ -27,6 +27,7 @@ import pandas as pd
 from core.persistence import write_json_atomic
 
 from .scheme import scheme_record
+from .nav_history import normalize_nav_history
 
 
 class NavEvidenceStore:
@@ -51,7 +52,7 @@ class NavEvidenceStore:
                 f"NAV evidence artifact already exists: {self.path}"
             )
 
-        self._validate_nav(nav)
+        nav = self._validated_nav(nav)
 
         payload = {
             "artifact_version": 1,
@@ -138,7 +139,7 @@ class NavEvidenceStore:
                 f"NAV evidence artifact does not exist: {self.path}"
             )
 
-        self._validate_nav(nav)
+        nav = self._validated_nav(nav)
         payload = self._read()
 
         if isin is not None and isin != payload["isin"]:
@@ -173,29 +174,15 @@ class NavEvidenceStore:
         self._write(payload)
 
     @staticmethod
-    def _validate_nav(nav: pd.DataFrame) -> None:
-        required_columns = {"date", "nav"}
-
-        if not required_columns.issubset(nav.columns):
-            raise ValueError(
-                "NAV evidence is missing required columns: "
-                f"{sorted(required_columns - set(nav.columns))}"
-            )
-
-        if nav.empty:
+    def _validated_nav(nav: pd.DataFrame) -> pd.DataFrame:
+        normalized = normalize_nav_history(nav)
+        if normalized.empty:
             raise ValueError("NAV evidence cannot be empty.")
-        if nav["date"].isna().any():
-            raise ValueError("NAV evidence contains missing dates.")
-        if nav["nav"].isna().any():
-            raise ValueError("NAV evidence contains missing NAV values.")
-
-        numeric_nav = pd.to_numeric(nav["nav"], errors="coerce")
-        if numeric_nav.isna().any():
-            raise ValueError("NAV evidence contains non-numeric NAV values.")
-        if (numeric_nav <= 0).any():
-            raise ValueError("NAV values must be strictly positive.")
-        if nav["date"].duplicated().any():
-            raise ValueError("NAV evidence contains duplicate dates.")
+        # The durable representation stores calendar dates, not intraday
+        # prints. Two timestamps for one day would serialize ambiguously.
+        if normalized["date"].dt.normalize().duplicated().any():
+            raise ValueError("NAV evidence contains duplicate calendar dates.")
+        return normalized
 
     @staticmethod
     def _serialize_observations(nav: pd.DataFrame) -> list[dict]:

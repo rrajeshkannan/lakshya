@@ -10,7 +10,6 @@ from __future__ import annotations
 import csv
 import json
 from collections import defaultdict
-from hashlib import sha256
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, ROUND_HALF_EVEN
@@ -21,7 +20,7 @@ from core.persistence import write_json_atomic
 from .position_persistence import read_positions
 from .positions import validate_physical_book
 from .transaction_persistence import read_transactions
-from .transactions import Transaction
+from .transactions import Transaction, decimal_text as _decimal_text, transaction_evidence as _evidence, transaction_evidence_id as _evidence_id
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -75,34 +74,6 @@ class ReconciliationResult:
     unresolved: tuple[str, ...] = ()
     partial: int = 0
     progress: tuple[dict, ...] = ()
-
-
-def _decimal_text(value: Decimal | None) -> str | None:
-    if value is None:
-        return None
-    if not value.is_finite():
-        raise ValueError("Non-finite Transaction evidence.")
-    raw = format(value, "f")
-    return raw.rstrip("0").rstrip(".") if "." in raw and value else (raw if value else "0")
-
-
-def _evidence(transaction: Transaction) -> dict:
-    return {
-        "date": transaction.transaction_date.isoformat(),
-        "event_type": transaction.event_type,
-        "investor": transaction.investor,
-        "folio": transaction.folio,
-        "isin": transaction.isin,
-        "units": _decimal_text(transaction.units),
-        "amount": _decimal_text(transaction.amount),
-        "price": _decimal_text(transaction.price),
-        "description": transaction.source_description,
-    }
-
-
-def _evidence_id(evidence: dict) -> str:
-    return sha256(json.dumps(evidence, sort_keys=True, separators=(",", ":"),
-                             ensure_ascii=False).encode()).hexdigest()
 
 
 def _same_source(order, transaction):

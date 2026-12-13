@@ -15,7 +15,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from .positions import Position, PositionId, physical_key as key
-from .reconciliation import _decimal_text, _evidence
+from .transactions import decimal_text as _decimal_text, transaction_evidence as _evidence
 
 FIELDS = ("investor", "folio", "isin", "slice", "units", "purpose", "observation_sha256")
 

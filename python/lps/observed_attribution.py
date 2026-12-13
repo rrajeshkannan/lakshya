@@ -20,7 +20,8 @@ from .attribution_review import accepted_allocation, key, observation_digest, pu
 from .positions import Position, PositionId, validate_physical_book
 from .position_persistence import read_positions, write_positions
 from .transaction_persistence import read_transactions
-from .reconciliation import _evidence, _evidence_id, _load_manifest, _verify_claims
+from .reconciliation import _load_manifest, _verify_claims
+from .transactions import transaction_evidence as _evidence, transaction_evidence_id as _evidence_id
 from .attribution_promotion import _replace_positions
 
 ZERO = Decimal(0)
