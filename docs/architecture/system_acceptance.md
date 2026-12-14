@@ -89,3 +89,24 @@ allocation, with the same loaded ledger used for lot calculation. SYS-18
 covers offsetting later events. No scientific or allocation rule changes,
 no real family data changes. This does not implement automatic CAS
 pair-wide recovery or a new review provenance contract.
+
+
+## Continuity across annual boundaries (fourth increment)
+
+| Case | Expected result |
+|---|---|
+| SYS-19 completed first-year transition | Real first-year Formation, committed review, 100 unwanted units redeemed and reinvested; all orders closed and observed attribution established |
+| SYS-20 new annual boundary | Append new NAVs without revising history, consume 60 Education units at observed NAV; CURRENT corpus 16,800 rather than prior planned 20,000; old analytical workspace/review rejected |
+| SYS-21 human-controlled closure | Reject premature Purpose removal while residual remains; human marks goal complete, releases 4,800 residual corpus and 100 monthly SIP through staging, Retirement receives both |
+| SYS-22 annual order continuity | Existing settled order history protects previous proposal; explicitly archive before new empty redemption plan; accept retained re-attribution without ledger mutation |
+| SYS-23 closed Purpose publication | Remove Education only after attribution reaches zero and SIP is released; rerun from GLOBAL, current FINAL covers only Retirement, old archived evidence remains unchanged, old review cannot authorize another proposal |
+
+Run `python -m pytest -q python/tests/system/test_annual_continuity.py`.
+This scenario intentionally uses whole units, known synthetic NAVs, and
+one known analytical winner to make the economic oracle independent of
+floating-point allocation. It exercises human-directed closure of a goal,
+not automation of goal completion, and explicit private archival rather
+than a new archival service. No production source or real data is changed.
+The scenario does not attempt further execution after closure in the same
+annual review workspace; any subsequent proposal needs a new authorized
+review, not the previous committed one.
