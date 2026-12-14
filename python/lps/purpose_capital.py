@@ -87,11 +87,11 @@ def observe_purpose_capital(
     inputs = {name: sha256_file(path) for name, path in sources.items()}
     positions = read_positions(positions_path)
     transactions = read_transactions(transactions_path)
-    validate_physical_book(positions, transactions)
     if any(t.transaction_date > as_of and t.units for t in transactions):
         raise ValueError("Current book includes later unit-bearing Transactions; use a common current review date, not a historical Position reconstruction.")
     if any(p.units and not (p.purpose or "").strip() for p in positions):
         raise ValueError("Active holding has no accepted Purpose attribution.")
+    validate_physical_book(positions, transactions)
     nav_files = {isin: nav_dir / f"{isin}.json" for isin in sorted({p.id.isin for p in positions if p.units})}
     nav_hashes = {isin: sha256_file(path) for isin, path in nav_files.items()}
     inputs["nav_inputs_sha256"] = sha256(
