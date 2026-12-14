@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from typing import Callable, Iterable, Mapping, Sequence
 
 
@@ -40,7 +41,7 @@ def dominates(
         av = a.get(dimension.name)
         bv = b.get(dimension.name)
 
-        if av is None or bv is None:
+        if av is None or bv is None or not isfinite(av) or not isfinite(bv):
             return False
 
         if dimension.direction == "up":

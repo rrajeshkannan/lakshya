@@ -80,3 +80,9 @@ def test_cutoff_nav_history_excludes_future_observations():
         pd.Timestamp("2026-08-03"),
     ]
     assert list(cutoff["nav"]) == [101.0, 103.0]
+
+
+@pytest.mark.parametrize("bad", [float("inf"), -float("inf"), "inf"])
+def test_nav_history_rejects_nonfinite_values(bad):
+    with pytest.raises(ValueError, match="invalid NAV"):
+        normalize_nav_history(pd.DataFrame({"date":["2026-08-01"],"nav":[bad]}))

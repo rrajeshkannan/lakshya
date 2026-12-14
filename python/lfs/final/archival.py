@@ -50,6 +50,7 @@ def archive_final_summaries(
     output_dir: Path,
     archive_root: Path,
     final_contract_version: str,
+    replace_existing: bool = False,
 ) -> list[Path]:
     """Update the durable LFS Purpose-summary snapshot in place.
 
@@ -82,7 +83,7 @@ def archive_final_summaries(
         raise FileNotFoundError(f"No FINAL summary files found in {output_dir}")
 
     existing_path = archive_root / SUMMARY_FILENAME
-    existing = {
+    existing = {} if replace_existing else {
         row["purpose"]: row
         for row in _read_rows(existing_path)
         if row.get("purpose")

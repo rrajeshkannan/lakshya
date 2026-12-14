@@ -74,3 +74,17 @@ def test_export_cannot_reset_or_replace_existing_orders(tmp_path):
     with pytest.raises(ValueError, match="reviewed and archived"):
         write_transition_manifest(**args)
     assert dest.read_bytes() == before
+
+
+def test_early_manifest_preflight_protects_existing_proposal(tmp_path):
+    from lts.runner import _existing_proposal_matches, _proposal_orders
+    from io import StringIO
+    import pytest
+    header="order_id,source_investor,source_folio,source_isin,units_to_redeem,target_investor,target_folio,target_isin,target_slice,purpose\n"
+    line="ORD-001,Amma,F1,X,25,Appanna,NEW_FOLIO_1,Y,slice-1,B\n"
+    orders=_proposal_orders(StringIO(header+line))
+    path=tmp_path/"transition_manifest.json"
+    path.write_text(json.dumps({"as_of":"2026-09-06","contract_version":10,"orders":orders}))
+    assert _existing_proposal_matches(path,"2026-09-06",10,orders)
+    with pytest.raises(ValueError,match="reviewed and archived"):
+        _existing_proposal_matches(path,"2026-09-06",10,_proposal_orders(StringIO(header+line.replace(",25,",",26,"))))

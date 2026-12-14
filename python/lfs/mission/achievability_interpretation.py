@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from math import isfinite
 from typing import Any
 
 from .achievability import required_annual_return
@@ -68,7 +69,7 @@ def assess_achievability(
         )
 
     evidence = _rolling_evidence(composition_fingerprint.elevation, horizon)
-    if evidence is None or evidence.maximum is None:
+    if evidence is None or evidence.maximum is None or not isfinite(evidence.maximum):
         return AchievabilityAssessment(
             status=AchievabilityStatus.INSUFFICIENT_EVIDENCE,
             required_annual_return=required_return,
