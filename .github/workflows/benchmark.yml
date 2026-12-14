@@ -1,0 +1,27 @@
+name: Synthetic LFS benchmark
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'python/tests/system/benchmark_lfs.py'
+      - '.github/workflows/benchmark.yml'
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install benchmark dependencies
+        run: python -m pip install -e ".[test]" psutil
+      - name: Measure synthetic workload
+        run: python python/tests/system/benchmark_lfs.py --report benchmark-results.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-lfs-benchmark
+          path: benchmark-results.json
