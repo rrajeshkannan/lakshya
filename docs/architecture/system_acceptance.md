@@ -60,3 +60,32 @@ observations are deliberately extreme to exercise the historical cutoff.
 No production code or real portfolio data is changed. Factual-pair
 publication faults, locked lots/shared attribution, larger performance
 measurements and second annual cycle remain separate acceptance objectives.
+
+
+## Factual safety and restrictions (third increment)
+
+| Case | Expected result |
+|---|---|
+| SYS-13 equity holding | Old FIFO lot partially sold; 60 recently acquired units remain restricted under Lakshya's existing 365-day policy, only 40 of unwanted Fund redeemed |
+| SYS-14 ELSS holding | Same physical total but 60 units acquired less than three years ago; only 40 redeemed |
+| SYS-15 shared folio | Unchanged CAS preserves 70/30 attribution; new 10 units block publication until human review; wrong total and stale token rejected with both files unchanged |
+| SYS-16 partial factual publication | Inject error between the two CAS file replacements; detect inconsistent book in LPS, LFS and CAS retry; restore both files from known private backup and replay normalized history |
+| SYS-17 stale Transition safety | Same interrupted publication after committed review must prevent LTS from issuing proposals based on mismatched factual sources |
+| SYS-18 later physical events | Offsetting post-boundary purchase/redemption cannot authorize planning even when net balances match |
+
+Run `python -m pytest -q python/tests/system/test_factual_safety.py`.
+
+These tests distinguish a restricted lot from all units of a Fund. The
+equity restriction is Lakshya's chosen policy, not a legal prohibition.
+The test does not verify actual tax law or execute trades. The injected
+CAS failure is a controlled second-replacement exception, not an OS crash.
+Current CAS publication is not pair-atomic; manual coherent backup recovery
+is an explicit existing operational requirement, not an automatic recovery
+claim. The initial CI run (49359901118: 548 passed, 1 failed) confirmed
+SYS-17: LTS returned success and published proposals from an inconsistent
+book. The targeted correction validates exact per-holding physical totals
+using the canonical LPS primitive and rejects later unit events before
+allocation, with the same loaded ledger used for lot calculation. SYS-18
+covers offsetting later events. No scientific or allocation rule changes,
+no real family data changes. This does not implement automatic CAS
+pair-wide recovery or a new review provenance contract.

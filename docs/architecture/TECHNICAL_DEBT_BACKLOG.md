@@ -31,6 +31,7 @@ and versioned facts remain authoritative; the software does not execute trades.
 | C3-001 | Whole-family FINAL publication binds archive, MISSION inputs and local Achievability/FINAL checkpoint evidence. Partial research cannot authorize annual staging; full-family archive drops inactive/closed Purposes. |
 | MONEY-001 | Cumulative family paise allocation before split avoids negative final line under permitted precision residual; retain investor totals and intended economic gaps. |
 | LOCK-001 | Missing production transaction ledger fails closed rather than skipping lot locks. |
+| FACT-001 | SYS-17 exposed planning from a partially published CAS book; validate exact physical Position/Transaction totals and reject later unit events at the LTS boundary before lot calculation. CAS pair recovery remains a separate limitation. |
 
 ## Retained limitations (explicit)
 
