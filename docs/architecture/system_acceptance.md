@@ -60,3 +60,27 @@ observations are deliberately extreme to exercise the historical cutoff.
 No production code or real portfolio data is changed. Factual-pair
 publication faults, locked lots/shared attribution, larger performance
 measurements and second annual cycle remain separate acceptance objectives.
+
+
+## Factual safety and restrictions (third increment)
+
+| Case | Expected result |
+|---|---|
+| SYS-13 equity holding | Old FIFO lot partially sold; 60 recently acquired units remain restricted under Lakshya's existing 365-day policy, only 40 of unwanted Fund redeemed |
+| SYS-14 ELSS holding | Same physical total but 60 units acquired less than three years ago; only 40 redeemed |
+| SYS-15 shared folio | Unchanged CAS preserves 70/30 attribution; new 10 units block publication until human review; wrong total and stale token rejected with both files unchanged |
+| SYS-16 partial factual publication | Inject error between the two CAS file replacements; detect inconsistent book in LPS, LFS and CAS retry; restore both files from known private backup and replay normalized history |
+| SYS-17 stale Transition safety | Same interrupted publication after committed review must prevent LTS from issuing proposals based on mismatched factual sources |
+
+Run `python -m pytest -q python/tests/system/test_factual_safety.py`.
+
+These tests distinguish a restricted lot from all units of a Fund. The
+equity restriction is Lakshya's chosen policy, not a legal prohibition.
+The test does not verify actual tax law or execute trades. The injected
+CAS failure is a controlled second-replacement exception, not an OS crash.
+Current CAS publication is not pair-atomic; manual coherent backup recovery
+is an explicit existing operational requirement, not an automatic recovery
+claim. SYS-17 is an intentional fail-closed acceptance requirement: if it
+fails, keep the draft open and repair the production boundary before merge.
+Do not relax physical conservation or change economic expected values to
+obtain a green test. No production source or family data is modified here.
