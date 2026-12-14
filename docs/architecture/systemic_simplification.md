@@ -5,12 +5,25 @@ Keep the scientific decisions unchanged; use PR #20 first for correctness.
 The following changes reduce repeated responsibility and work, not analytical
 dimensions, candidate search, evidence or human authority.
 
+## Responsibility follows purpose
+
+FUND Elevation and Protection belong to LFS because their purpose is
+Formation into Compositions. CORE supplies the shared mathematics. LPS
+owns factual NAV acquisition and persistence; independent LPS and LFS
+runners communicate through the persisted NAV histories in data/nav/.
+Transient evidence reuse is entirely inside the LFS invocation, never
+shared memory across subsystem runners.
+
 ## Evidence flow
 
-- FUND comparator values are computed once per admitted Fund. The Pareto
-  frontier and deterministic elimination audit share the same candidate
-  evidence and first valid dominance witness. No extra Fund fingerprint
-  or persisted data is introduced. The audit cannot change survivors.
+- FUND comparator values are computed once per admitted Fund. The shared
+  CORE frontier primitive records the first valid dominance witness during
+  its original comparison pass. LFS formats that witness as the existing
+  audit CSV and log, without a second metric calculation or dominance search.
+  The redundant standalone audit calculation is removed. Audit is paperwork,
+  an explanatory by-product of formation, not another scientific stage.
+  No extra Fund fingerprint or persisted data is introduced. The audit
+  cannot change survivors.
 - LPS owns physical identity (Investor/Folio/ISIN), exact observed unit totals
   and conservation checks. CAS, capital observation, settlement and
   attribution consume that common validation. Purpose-bearing Slice identity
@@ -53,8 +66,9 @@ in small changes with contract tests. No automatic AMC rule collection,
 cross-line allocation, cash engine or execution service. Pair-wide CAS and
 staging crash recovery remain outstanding engineering debt.
 
-Regression evidence: assert one FUND measurement per admitted ISIN and
-unchanged survivor/audit rows, one NAV read per active ISIN, exact
+Regression evidence: assert one FUND measurement per admitted ISIN,
+identical dominance comparison traces with and without audit, unchanged
+survivor/audit rows (including ties and missing evidence), one NAV read per active ISIN, exact
 physical/Purpose totals, and preservation of old bytes on failed
 single-file writes. Run existing scientific, restart, replay, funding and
 attribution suite. Actual family workflow, performance measurements and

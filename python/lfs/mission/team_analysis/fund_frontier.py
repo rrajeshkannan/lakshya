@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable, Mapping
 
 import pandas as pd
 
-from core.dominance import Dimension, dominates, non_dominated_frontier
+from core.dominance import Dimension, non_dominated_frontier
 from core.drawdown_severity import calculate_protection
 from core.elevation import calculate_elevation
 from core.models import Fund
@@ -75,17 +75,6 @@ def _audit_rows(loser, loser_values, dominator, dominator_values, dimensions):
     return rows
 
 
-def fund_dominance_audit_rows(
-    funds: Iterable[Fund],
-    fund_histories: Mapping[str, pd.DataFrame],
-    dimensions: tuple[Dimension, ...] | None = None,
-) -> list[dict[str, object]]:
-    """Standalone audit API; the production gate emits the same rows in one pass."""
-    rows = []
-    fund_frontier_from_histories(funds, fund_histories, dimensions, audit_rows=rows)
-    return rows
-
-
 def fund_frontier_from_histories(
     funds: Iterable[Fund],
     fund_histories: Mapping[str, pd.DataFrame],
@@ -97,19 +86,18 @@ def fund_frontier_from_histories(
     """Compute each Fund surface once; audit is a projection of gate evidence."""
     selected_dimensions = fund_team_dimensions() if dimensions is None else dimensions
     candidates = [fund_comparator_values(fund, fund_histories[fund.isin]) for fund in funds]
-    frontier_values = non_dominated_frontier([values for _, values in candidates], selected_dimensions)
+    def record_witness(loser_index: int, dominator_index: int) -> None:
+        loser, loser_values = candidates[loser_index]
+        dominator, dominator_values = candidates[dominator_index]
+        if on_dominated is not None:
+            on_dominated(loser, dominator)
+        if audit_rows is not None:
+            audit_rows.extend(_audit_rows(loser, loser_values, dominator, dominator_values, selected_dimensions))
+
+    frontier_values = non_dominated_frontier(
+        [values for _, values in candidates],
+        selected_dimensions,
+        on_dominated=record_witness if on_dominated is not None or audit_rows is not None else None,
+    )
     frontier_ids = {id(values) for values in frontier_values}
-    if on_dominated is not None or audit_rows is not None:
-        for loser, loser_values in candidates:
-            if id(loser_values) in frontier_ids:
-                continue
-            witness = next(((fund, values) for fund, values in candidates
-                            if fund is not loser and dominates(values, loser_values, selected_dimensions)), None)
-            if witness is None:
-                raise AssertionError(f"FUND frontier inconsistency: non-frontier fund has no dominator: {loser.isin}")
-            dominator, dominator_values = witness
-            if on_dominated is not None:
-                on_dominated(loser, dominator)
-            if audit_rows is not None:
-                audit_rows.extend(_audit_rows(loser, loser_values, dominator, dominator_values, selected_dimensions))
     return [fund for fund, values in candidates if id(values) in frontier_ids]
