@@ -110,3 +110,35 @@ than a new archival service. No production source or real data is changed.
 The scenario does not attempt further execution after closure in the same
 annual review workspace; any subsequent proposal needs a new authorized
 review, not the previous committed one.
+
+
+## Operational readiness and measured performance (fifth increment)
+
+PR #25 pre-merge CI: 551 tests passed (run 49362680264). SYS-01–23
+are exercised by the synthetic system suite, including the FACT-001
+production correction. This is not an actual family annual run.
+
+An opt-in benchmark uses two synthetic Funds with dense weekday NAVs,
+two Purposes and the real LFS runner. It measures one-worker cold,
+two-worker cold, same-input full restart and resume from MISSION. Each
+mode must reproduce the scientific artifacts byte for byte, and the
+warm full run must compute zero new fingerprints. Uses 5,000 bootstrap
+resamples by default. No machine-dependent timing thresholds.
+
+```bash
+python -m pip install -e ".[test]" psutil
+python python/tests/system/benchmark_lfs.py --report /tmp/lfs-benchmark.json
+```
+
+The standalone GitHub Actions workflow is manually runnable and
+automatically runs on benchmark changes only. Its JSON report includes
+environment, actual candidate and survivor counts, elapsed time, measured
+stage timings, sampled peak process-tree RSS and file sizes. RSS sums can
+double-count shared pages; these are sampled peaks, not precise unique
+physical memory consumption. One trial is a baseline, not a statistically
+robust speedup claim. Small two-Fund workload cannot establish full-family
+runtime or maximum memory needs; do not extrapolate linearly to thousands
+of Compositions. No production dependency on psutil or benchmark code.
+
+See [annual operational checklist](../Lakshya_Annual_Runbook.md).
+Optimize only after a real measured bottleneck warrants the work.
