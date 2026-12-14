@@ -157,7 +157,7 @@ The baseline CI recorded 409 passing tests on 2026-10-01. Tests establish observ
 | MAT-002 | Review non-finite values in dominance and NAV validation |
 | MAT-003 | Owner-approved singleton correction; separately examine one-spoke and multi-candidate zero-variance cases |
 | FUN-001 | Implemented durable reviewed-capital handoff; see regression tests and release validation |
-| FUN-002 | Historical reconstruction currently carries present attribution and reconstructs primary physical holdings; examine multi-slice semantics |
+| FUN-002 | Resolved by AD-017/018 and PR #16: latest accepted attribution; no historical reconstruction |
 | FUN-003 | Zero-Position Purpose: sparse observed capital projected onto active intent, zero only for absent holdings; resolved in PR #13 |
 | FUN-004 | Review replacement of an outstanding transition manifest and replay/reconciliation boundaries |
 | ENG-001 | Preserve resilience-led decomposition; assess dependency wiring and extend decomposition selectively |
@@ -229,7 +229,7 @@ LTS manifest v10 binds source bytes and review artifact hashes. The human accept
 
 ### FUN-007 — fund-specific purchase amount constraints (owner requested)
 
-- [ ] 06a — Validate executable lump-sum and monthly SIP amounts against each scheme/plan's applicable minimums and permitted amount increments/multiples (including initial versus subsequent purchase where applicable). Source and date the constraints; do not assume universal values. Apply to all prospective purchase paths including reinvestment. Preserve committed Purpose and family funding and 50:50 policy where feasible; surface residuals/infeasible allocations for explicit human review instead of silently changing FINAL or inventing money. Determine the simplest rounding/reconciliation contract before implementation.
+- [x] 06a — Validate executable lump-sum and monthly SIP amounts against each scheme/plan's applicable minimums and permitted amount increments/multiples (including initial versus subsequent purchase where applicable). Source and date the constraints; do not assume universal values. Apply to all prospective purchase paths including reinvestment. Preserve committed Purpose and family funding and 50:50 policy where feasible; surface residuals/infeasible allocations for explicit human review instead of silently changing FINAL or inventing money. Human-maintained rules and advisory residuals are the agreed contract (PR #19 merged); no automated rule discovery.
 
 ### Increment 08 — preserve accepted Slices during routine observation
 
@@ -250,3 +250,7 @@ CAS changed shared-holding exceptions expose a full-allocation review bound to p
 ### Increment 06a — dated scheme purchase preflight
 
 Use a small separate reviewer-maintained ISIN/kind rule table, `data/lps/purchase_constraints.csv`, with minimum, increment, explicit ZERO/MINIMUM increment basis, verification date, optional expiry and source/channel. Header-only until verified; missing or out-of-date evidence is not approval. LTS checks all positive additional-capital, SIP and reinvestment paths and keeps source hash and exact checks in its existing manifest. For uncertain first-versus-later purchases, show alternative rule contexts; do not add them as multiple funding obligations. Reinvestment is a planning estimate; actual net cash and current rules must be checked at each execution tranche. Existing runner's check-investment mode validates an explicit amount and date. Preserve the economic proposal and 50:50 policy exactly; report nearest permitted amounts and residuals without silent rounding/reallocation or changing FINAL. Non-authoritative proposal publication remains available for review even if checks fail. Human resolves infeasible amounts; a constrained allocator and other AMC eligibility/availability/maximum/mandate constraints are not implemented. No fabricated actual rules or financial data changes.
+
+### Increment 11 — correctness consolidation
+
+See [live debt register](architecture/TECHNICAL_DEBT_BACKLOG.md). Non-finite evidence cannot establish dominance; one informative FINAL spoke supports valid comparative geometry without the undefined leave-one-spoke diagnostic. Preserve native NAV, singleton and multiple indistinguishable-candidate policies. Bind reusable analytical workspace to exact cutoff NAV universe and as-of; same-input restart is preserved, changed/legacy unbound inputs require operator archival and a full run. FINAL v3 binds all consumed fingerprints and outputs, horizon/date and bootstrap settings. Whole-family FINAL publication binds current LPS evidence, intent and archive/achievability hashes; staging rejects stale or partial publications. A whole-family archive replaces closed Purpose rows. Correct paise split boundary, fail closed when production ledger missing, check outstanding orders before overwriting LTS artifacts. Remaining debt is explicit, including multi-file crash recovery and stronger intermediate fingerprint/sidecar validation. Manual scheme-rule collection is intentional, not debt.

@@ -41,7 +41,8 @@ def load_checkpoint_index(
         return {}
 
     if (
-        payload.get("schema_version") != CHECKPOINT_INDEX_SCHEMA_VERSION
+        not isinstance(payload, dict)
+        or payload.get("schema_version") != CHECKPOINT_INDEX_SCHEMA_VERSION
         or payload.get("composition_candidates_sha256") != candidates_sha256
         or payload.get("fingerprint_schema_version") != FINGERPRINT_SCHEMA_VERSION
         or not isinstance(payload.get("entries"), dict)

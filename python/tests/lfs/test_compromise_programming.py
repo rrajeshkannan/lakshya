@@ -224,3 +224,17 @@ def test_multiple_identical_candidates_remain_a_distinct_error(tmp_path: Path):
         )
     with pytest.raises(ValueError, match="no varying dimensions"):
         analyze_purpose("Test", identities, 7, fingerprint_root=tmp_path)
+
+
+def test_single_informative_spoke_has_valid_final_selection(tmp_path):
+    identities = _write_population(tmp_path, count=2)
+    for i, identity in enumerate(identities):
+        payload = _payload(identity, 1.0)
+        payload["elevation"]["rolling_7y"]["minimum"] = float(i)
+        (tmp_path/f"{identity}.json").write_text(json.dumps(payload))
+    analysis = analyze_purpose("Test", identities, 7, fingerprint_root=tmp_path, bootstrap_resamples=20)
+    assert analysis.axes == ("elevation_7y_minimum",)
+    assert analysis.results.iloc[0]["composition"] == identities[1]
+    assert analysis.leave_one_spoke.empty
+    assert not analysis.bootstrap.empty
+    assert not analysis.lnorm_sweep.empty

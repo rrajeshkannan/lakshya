@@ -63,3 +63,13 @@ def test_stage_manifests_stay_in_separate_directories():
     assert DEFAULT_TRANSITION_MANIFEST_PATH == DEFAULT_MANIFEST_PATH
     assert DEFAULT_MANIFEST_PATH == PIPELINE_DATA_DIR / "lps" / "transition_manifest.json"
     assert len({MANIFEST_PATH, DEFAULT_LTS_ROOT / "manifest.json", DEFAULT_MANIFEST_PATH}) == 3
+
+
+def test_purpose_loader_rejects_nonfinite_human_amounts(tmp_path):
+    from decimal import Decimal
+    import pytest
+    p=tmp_path/"purpose.csv"
+    for desired,monthly in [("nan","100"),("100","inf"),("1e999","0")]:
+        p.write_text(f"name,due,desired,monthly_plan\nA,2036-01-01,{desired},{monthly}\n")
+        with pytest.raises(ValueError, match="Non-finite"):
+            load_purposes(date(2026,9,8),purposes_path=p,observed_capital={"A":Decimal(100)})

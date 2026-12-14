@@ -130,6 +130,8 @@ def run_lts_transition(
         active_isins,
         positions_path=positions_path,
     )
+    if positions_path == DEFAULT_POSITIONS_PATH and not transactions_path.is_file():
+        raise FileNotFoundError("Production LTS requires the Transaction ledger for lot locks.")
     lot_locks_applied = classifications is not None and transactions_path.is_file()
     valuation_date = as_of
     if lot_locks_applied and valuation_date is None:
@@ -362,6 +364,64 @@ def _print_runner_and_lock_audit() -> None:
     )
 
 
+def _proposal_orders(lines) -> list[dict[str, object]]:
+    orders: list[dict[str, object]] = []
+    reader = csv.DictReader(lines)
+    required = (
+        "source_investor",
+        "source_folio",
+        "source_isin",
+        "units_to_redeem",
+        "target_investor",
+        "target_folio",
+        "target_isin",
+        "target_slice",
+        "purpose",
+    )
+    missing = [field for field in required if field not in (reader.fieldnames or ())]
+    if missing:
+        raise ValueError(
+            f"playbook is missing columns: {', '.join(missing)}"
+        )
+    for index, row in enumerate(reader, start=1):
+        if "order_id" in (reader.fieldnames or ()) and row["order_id"] != f"ORD-{index:03d}":
+            raise ValueError("Playbook order ID does not match the canonical sequence.")
+        orders.append({
+            "order_id": row.get("order_id") or f"ORD-{index:03d}",
+            "source_investor": row["source_investor"],
+            "source_folio": row["source_folio"],
+            "source_isin": row["source_isin"],
+            "units_to_redeem": row["units_to_redeem"],
+            "target_investor": row["target_investor"],
+            "target_folio": row["target_folio"],
+            "target_isin": row["target_isin"],
+            "target_slice": row["target_slice"],
+            "purpose": row["purpose"],
+            "status": "PENDING",
+            "settled_at": None,
+        })
+
+    return orders
+
+
+def _existing_proposal_matches(destination, as_of, contract_version, orders) -> bool:
+    if destination.is_file():
+        existing = json.loads(destination.read_text(encoding="utf-8"))
+        previous = existing.get("orders")
+        if not isinstance(previous, list):
+            raise ValueError("Invalid existing transition manifest; resolve before replacement.")
+        if previous:
+            # A rerun of exactly the same proposal is a no-op, not a reset.
+            keys = tuple(k for k in orders[0] if k not in ("status", "settled_at")) if orders else ()
+            if (keys and existing.get("as_of") == as_of
+                    and existing.get("contract_version") == contract_version
+                    and [{k: o.get(k) for k in keys} for o in previous]
+                    == [{k: o.get(k) for k in keys} for o in orders]):
+                return True
+            raise ValueError("Existing transition orders must be reviewed and archived before replacing the manifest.")
+    return False
+
+
 def write_transition_manifest(
     *,
     lts_manifest_path: Path,
@@ -384,42 +444,8 @@ def write_transition_manifest(
             f"LTS manifest contract_version must be an integer: {lts_manifest_path}"
         )
 
-    orders: list[dict[str, object]] = []
     with playbook_path.open(newline="", encoding="utf-8") as handle:
-        reader = csv.DictReader(handle)
-        required = (
-            "source_investor",
-            "source_folio",
-            "source_isin",
-            "units_to_redeem",
-            "target_investor",
-            "target_folio",
-            "target_isin",
-            "target_slice",
-            "purpose",
-        )
-        missing = [field for field in required if field not in (reader.fieldnames or ())]
-        if missing:
-            raise ValueError(
-                f"{playbook_path} is missing columns: {', '.join(missing)}"
-            )
-        for index, row in enumerate(reader, start=1):
-            if "order_id" in (reader.fieldnames or ()) and row["order_id"] != f"ORD-{index:03d}":
-                raise ValueError("Playbook order ID does not match the canonical sequence.")
-            orders.append({
-                "order_id": row.get("order_id") or f"ORD-{index:03d}",
-                "source_investor": row["source_investor"],
-                "source_folio": row["source_folio"],
-                "source_isin": row["source_isin"],
-                "units_to_redeem": row["units_to_redeem"],
-                "target_investor": row["target_investor"],
-                "target_folio": row["target_folio"],
-                "target_isin": row["target_isin"],
-                "target_slice": row["target_slice"],
-                "purpose": row["purpose"],
-                "status": "PENDING",
-                "settled_at": None,
-            })
+        orders = _proposal_orders(handle)
 
     document = {
         "as_of": as_of,
@@ -427,20 +453,8 @@ def write_transition_manifest(
         "contract_version": contract_version,
         "orders": orders,
     }
-    if destination.is_file():
-        existing = json.loads(destination.read_text(encoding="utf-8"))
-        previous = existing.get("orders")
-        if not isinstance(previous, list):
-            raise ValueError("Invalid existing transition manifest; resolve before replacement.")
-        if previous:
-            # A rerun of exactly the same proposal is a no-op, not a reset.
-            keys = tuple(k for k in orders[0] if k not in ("status", "settled_at")) if orders else ()
-            if (keys and existing.get("as_of") == as_of
-                    and existing.get("contract_version") == contract_version
-                    and [{k: o.get(k) for k in keys} for o in previous]
-                    == [{k: o.get(k) for k in keys} for o in orders]):
-                return destination
-            raise ValueError("Existing transition orders must be reviewed and archived before replacing the manifest.")
+    if _existing_proposal_matches(destination, as_of, contract_version, orders):
+        return destination
     _write_text(destination, json.dumps(document, indent=2) + "\n")
     return destination
 
@@ -478,6 +492,13 @@ def main() -> None:
     result = run_lts_transition(as_of=date.fromisoformat(inferred_as_of), allow_legacy_current_capital=args.legacy_current_capital,
                                 purchase_constraints_path=args.purchase_constraints)
     print(f"Capital source: {'reviewed' if result.reviewed_capital_sha256 else 'legacy CURRENT'}")
+    # Protect the outstanding order book BEFORE overwriting reviewed LTS artifacts.
+    from io import StringIO
+    from .execution_playbook import build_execution_playbook, export_execution_playbook_csv
+    preview = export_execution_playbook_csv(build_execution_playbook(
+        list(csv.DictReader(StringIO(export_transition_slices_csv(result.cascade.slices))))))
+    _existing_proposal_matches(DEFAULT_TRANSITION_MANIFEST_PATH, inferred_as_of, 10,
+                               _proposal_orders(StringIO(preview)))
     written = persist_lts_artifacts(result, as_of=inferred_as_of)
     if result.purchase_preflight is not None:
         print(f"Purchase preflight: {result.purchase_preflight['status']}")

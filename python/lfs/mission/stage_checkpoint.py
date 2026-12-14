@@ -70,6 +70,8 @@ def is_valid_completion_marker(
     try:
         with marker.open("r", encoding="utf-8") as handle:
             payload = json.load(handle)
+        if not isinstance(payload, dict):
+            return False
         if payload.get("schema_version") != STAGE_CHECKPOINT_SCHEMA_VERSION:
             return False
         if payload.get("kind") != "stage_completion":

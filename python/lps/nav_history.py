@@ -17,6 +17,7 @@ We never manufacture historical observations.
 """
 
 import pandas as pd
+import numpy as np
 
 
 def normalize_nav_history(nav: pd.DataFrame) -> pd.DataFrame:
@@ -59,7 +60,7 @@ def normalize_nav_history(nav: pd.DataFrame) -> pd.DataFrame:
         errors="coerce",
     )
 
-    if normalized["nav"].isna().any():
+    if not np.isfinite(normalized["nav"]).all():
         raise ValueError("NAV history contains missing or invalid NAV values.")
 
     if normalized["date"].duplicated().any():
