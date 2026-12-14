@@ -56,9 +56,10 @@ def test_two_annual_cycles_and_explicit_purpose_closure(tmp_path):
     history = defaultdict(list)
     for event in ts:
         history[event.investor].append(event)
-    sell, buy = T + timedelta(days=1), T + timedelta(days=2)
     links = []
     for i, order in enumerate(orders, 1):
+        # Distinct observed dates make the human evidence links unambiguous.
+        sell, buy = T + timedelta(days=2*i-1), T + timedelta(days=2*i)
         oid = order["order_id"]
         units = D(order["units_to_redeem"])
         paid = units * 100
