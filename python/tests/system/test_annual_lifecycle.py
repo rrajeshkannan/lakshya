@@ -179,7 +179,13 @@ def test_annual_review_transition_and_staggered_execution(workspace):
     cli(root, "lts.runner", "--as-of", AS_OF)
     plan = payload(lts / "manifest.json")
     assert plan["lot_locks_applied"] and plan["capital_source"] == "reviewed"
-    assert D(plan["portfolio_market_value"]) == 20000
+    # LTS allocates rational Decimal shares under its existing 1e-8
+    # planning tolerance. Factual holdings and payable budgets stay exact.
+    assert abs(D(plan["portfolio_market_value"]) - D(20000)) <= D("0.00000001")
+    slices = rows(lts / "materialized_transition_slices.csv")
+    assert sum((D(r["market_value"]) for r in slices), D(0)) == 20000
+    assert {isin: sum((D(r["units"]) for r in slices if r["current_isin"] == isin), D(0))
+            for isin in ("X", "Y")} == {"X": D(100), "Y": D(100)}
     assert D(plan["additional_capital"]) == 2000
     assert D(plan["target_capital"]) == 22000
     assert D(plan["monthly_sip_total"]) == 300
@@ -193,13 +199,52 @@ def test_annual_review_transition_and_staggered_execution(workspace):
     manifest = lps / "transition_manifest.json"
     orders = payload(manifest)["orders"]
     assert orders and sum((D(o["units_to_redeem"]) for o in orders), D(0)) == 100
-    assert all(o["source_isin"] == "Y" and o["target_isin"] == "X" and o["purpose"] == "Retirement" for o in orders)
+    assert all(o["source_isin"] == "Y" and o["target_isin"] == "X" for o in orders)
+    assert {o["purpose"] for o in orders} == {"Education", "Retirement"}
+    # Larger Retirement target absorbs the 10k retained X holding first.
+    # Remaining gaps: Education 8000, Retirement 4000. Redemption funds
+    # 5/6 of each gap; the separate bonus funds 1/6.
+    for purpose, gap in (("Education", D(8000)), ("Retirement", D(4000))):
+        planned = sum((D(o["units_to_redeem"])*100 for o in orders if o["purpose"] == purpose), D(0))
+        assert abs(planned - gap*D(5)/6) <= D("0.10")*len(orders)
     assert [r["order_id"] for r in rows(lts / "execution_playbook.csv")] == [o["order_id"] for o in orders]
     # Explicitly accept virtual re-slicing before physical trades.
     cli(root, "lps.runner", "--as-of", AS_OF, "--accept-retained", sha256_file(lts / "manifest.json"))
     ps, ts = book(root)
     assert ledger.read_bytes() == original[0]
-    assert {p.purpose: p.units for p in ps if p.id.folio == "X1" and p.units} == {"Education": D(80), "Retirement": D(20)}
+    assert {p.purpose: p.units for p in ps if p.id.folio == "X1" and p.units} == {"Retirement": D(100)}
+    expected_units = defaultdict(D)
+    expected_units[("Amma", "X1", "X", "Retirement")] = D(100)
+    purpose_slices = {("Amma", "X1", "X", "Retirement"):
+                      next(p.id.slice for p in ps if p.id.folio == "X1" and p.units)}
+    differences = defaultdict(D)
+
+    def accept_exceptions(review, day):
+        if not review.exists():
+            return
+        accepted = []
+        for holding, allocation in read_allocations(review).items():
+            digest = allocation[0]["observation_sha256"]
+            for key, units in sorted(expected_units.items()):
+                if key[:3] == holding and units:
+                    accepted.append(dict(zip(FIELDS, (*holding, purpose_slices[key],
+                                                        units, key[3], digest))))
+        decision = review.with_name(review.stem + "_accepted.csv")
+        write_review(decision, accepted)
+        cli(root, "lps.runner", "--as-of", day, "--attribution", decision)
+
+    def check_attribution():
+        active, _ = book(root)
+        actual_units = defaultdict(D)
+        for p in active:
+            if p.units:
+                actual_units[(p.id.investor, p.id.folio, p.id.isin, p.purpose)] += p.units
+        assert dict(actual_units) == dict(expected_units)
+        capitals = defaultdict(D)
+        for key, units in expected_units.items():
+            capitals[key[3]] += units * 100
+        assert exact_purpose_capital_from_positions(positions) == dict(capitals)
+        return capitals
     history = defaultdict(list)
     for transaction in ts:
         history[transaction.investor].append(transaction)
@@ -228,6 +273,10 @@ def test_annual_review_transition_and_staggered_execution(workspace):
                                                     -units, -proceeds, 100, f"{oid} tranche {wave}"))
             history[o["target_investor"]].append(tx(buy_day, "Purchase", o["target_investor"], folio, "X",
                                                     paid/100, paid, 100, f"{oid} tranche {wave}"))
+            key = (o["target_investor"], folio, "X", o["purpose"])
+            expected_units[key] += paid/100
+            purpose_slices[key] = o["target_slice"]
+            differences[o["purpose"]] += 1
             mapping.extend([
                 dict(zip(MAPPING, (oid, o["source_folio"], units, proceeds, sell_day.isoformat(), "REDEEM"))),
                 dict(zip(MAPPING, (oid, folio, paid/100, paid, buy_day.isoformat(), "PURCHASE"))),
@@ -238,46 +287,51 @@ def test_annual_review_transition_and_staggered_execution(workspace):
             mapping.extend(dict(zip(MAPPING, (o["order_id"], "", "", "", "", "CLOSE"))) for o in orders)
         write_rows(lps / "settlement_mapping.csv", MAPPING, mapping)
         day = (T + timedelta(days=2 * ((wave+1)*len(orders)))).isoformat()
-        output = cli(root, "lps.runner", "--as-of", day)
+        review = root / f"wave_{wave}_review.csv"
+        output = cli(root, "lps.runner", "--as-of", day, "--review-output", review)
         assert "difference" in output
         observed = payload(manifest)["orders"]
         assert all(o["status"] == ("PARTIAL" if wave == 0 else "SETTLED") for o in observed)
         assert all(D(o["execution_progress"]["recorded_amount_difference"]) == wave+1 for o in observed)
         assert all(len(o["redemption_evidence"]) == wave+1 and len(o["purchase_evidence"]) == wave+1 for o in observed)
-        ps, _ = book(root)
-        assert all(p.purpose for p in ps if p.units)
+        book(root)
+        # A reused previously dedicated target may now carry another
+        # Purpose after retained acceptance. Do not assume its purchases
+        # were automatically attributed; explicitly resolve the exception
+        # after both tranches are observed.
+        if wave:
+            accept_exceptions(review, day)
+            check_attribution()
     before = (ledger.read_bytes(), positions.read_bytes(), manifest.read_bytes())
     cli(root, "lps.runner", "--as-of", day)
     assert (ledger.read_bytes(), positions.read_bytes(), manifest.read_bytes()) == before
-    assert exact_purpose_capital_from_positions(positions) == {
-        "Education": D(8000), "Retirement": D(12000)-2*len(orders)}
+    capitals = check_attribution()
+    assert sum(capitals.values(), D(0)) == D(20000)-2*len(orders)
     # Execute the separately planned bonus as a factual purchase, not as
     # a redemption settlement. Reuse the actual folio when applicable.
     next_day = date.fromisoformat(day) + timedelta(days=1)
     bonus = [r for r in rows(lts / "additional_investment_plan.csv") if D(r["investment_amount"])]
-    intended = {}
     for r in bonus:
         folio = actual(r["investor"], r["folio"], r["isin"])
         paid = D(r["investment_amount"])
         history[r["investor"]].append(tx(next_day, "Purchase", r["investor"], folio, r["isin"],
                                         paid/100, paid, 100, "separate bonus"))
-        intended[(r["investor"], folio, r["isin"])] = r["purpose"]
+        key = (r["investor"], folio, r["isin"], r["purpose"])
+        expected_units[key] += paid/100
+        purpose_slices[key] = r["slice"]
     for investor in ("Amma", "Appanna"):
         observe(root, investor, history[investor])
     review = root / "bonus_review.csv"
     cli(root, "lps.runner", "--as-of", next_day, "--review-output", review)
-    if review.exists():
-        accepted = []
-        for holding, allocation in read_allocations(review).items():
-            for row in allocation:
-                row["purpose"] = intended[holding]
-                accepted.append(row)
-        decision = root / "bonus_accepted.csv"
-        write_review(decision, accepted)
-        cli(root, "lps.runner", "--as-of", next_day, "--attribution", decision)
-    book(root)
-    assert exact_purpose_capital_from_positions(positions) == {
-        "Education": D(8000), "Retirement": D(14000)-2*len(orders)}
+    accept_exceptions(review, next_day)
+    capitals = check_attribution()
+    assert sum(capitals.values(), D(0)) == D(22000)-2*len(orders)
+    for purpose, target in (("Education", D(8000)), ("Retirement", D(14000))):
+        # Three-decimal execution units and paise funding legitimately
+        # round an individual Purpose's planning amount; the total factual
+        # units and all paid amounts are independently checked exactly.
+        bound = D("0.10")*len(orders) + D("0.01")*len(bonus)
+        assert abs(capitals[purpose] + differences[purpose] - target) <= bound
     assert all(o["status"] == "SETTLED" for o in payload(manifest)["orders"])
 
 
