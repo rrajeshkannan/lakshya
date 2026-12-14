@@ -37,3 +37,26 @@ pair publication, locked lots/shared holding ambiguity, next annual
 boundary and closure. Existing component tests retain their purpose.
 Measure before optimizing. Any failing acceptance case is a finding;
 do not change expected financial results merely to obtain a green CI.
+
+
+## Comparative formation and interrupted work (second increment)
+
+| Case | Expected result |
+|---|---|
+| SYS-09 comparative scientific progression | Real NAV histories with contrasting frequent moderate vs rare deep adversity; two FUND survivors, multi-Fund candidates, multiple GLOBAL survivors, comparative FINAL; independently check L2/Linf scores and historical cutoff |
+| SYS-10 parallel equivalence | Clean one-worker and two-worker executions publish byte-identical scientific CSVs, full and compact fingerprints, and FINAL archive |
+| SYS-11 interrupted Composition work | Inject failure after two complete durable fingerprints; add truncated unpublished fingerprint; full restart reuses two unchanged work units and computes only missing work, reproduces clean baseline |
+| SYS-12 changed input boundary | A valid historical NAV correction before T blocks reuse and leaves existing scientific outputs unchanged |
+
+Use `python -m pytest -q python/tests/system/test_comparative_recovery.py`.
+The interruption is deterministic parent-process exception injection, not a
+hard OS crash or storage/power failure; no scientific computation is mocked.
+A single worker uses the same process-pool implementation as two workers.
+The comparison excludes runtime logs, elapsed time, manifest run IDs and
+filesystem metadata indices; it includes actual analytical output bytes.
+The small population and 20 bootstrap resamples are for acceptance
+correctness, not representative performance benchmarking. Future NAV
+observations are deliberately extreme to exercise the historical cutoff.
+No production code or real portfolio data is changed. Factual-pair
+publication faults, locked lots/shared attribution, larger performance
+measurements and second annual cycle remain separate acceptance objectives.
