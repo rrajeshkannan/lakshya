@@ -16,7 +16,7 @@ from lps.attribution_review import FIELDS, read_allocations, write_review
 from lps.cas_import.slice_preservation import SharedAttributionRequired
 from lps.position_persistence import read_positions
 from lps.positions import physical_position_totals, physical_transaction_totals
-from lps.transaction_persistence import read_transactions
+from lps.transaction_persistence import read_transactions, write_transactions
 from test_annual_lifecycle import AS_OF, T, book, cli, formation, observe, payload, rows, seed, tx, write_rows
 
 
@@ -189,8 +189,30 @@ def test_lts_rejects_interrupted_cas_after_committed_review(tmp_path, monkeypatc
     cli(root, "lfs.review_runner", "init", "--as-of", AS_OF)
     cli(root, "lfs.review_runner", "commit", "--as-of", AS_OF)
     interrupt_cas_pair(root, monkeypatch)
-    # This is a safety acceptance requirement, not an expected success
-    # of the current scaling behaviour. Keep this draft unmerged if red.
+    # Regression: stable but inconsistent source files must not authorize
+    # transition planning, even with a valid committed capital review.
     cli(root, "lts.runner", "--as-of", AS_OF, error="Position units disagree")
     assert not (root / "data" / "lts" / "manifest.json").exists()
     assert not (root / "data" / "lps" / "transition_manifest.json").exists()
+
+
+def test_lts_rejects_later_unit_events_even_when_net_units_match(tmp_path):
+    root = tmp_path / "later_events"
+    seed(root)
+    formation(root)
+    cli(root, "lfs.review_runner", "init", "--as-of", AS_OF)
+    cli(root, "lfs.review_runner", "commit", "--as-of", AS_OF)
+    ledger, positions = factual_paths(root)
+    history = read_transactions(ledger) + [
+        tx(T + timedelta(days=1), "Purchase", "Amma", "X1", "X", 10, 1000, 100, "later purchase"),
+        tx(T + timedelta(days=2), "Redemption", "Amma", "X1", "X", -10, -1000, 100, "later sale"),
+    ]
+    write_transactions(ledger, history)
+    # Matching net balances cannot authorize historical lot reconstruction
+    # from an established book containing later physical movements.
+    book(root)
+    before = file_bytes((ledger, positions))
+    cli(root, "lts.runner", "--as-of", AS_OF, error="Transaction evidence extends beyond the transition boundary")
+    assert not (root / "data" / "lts" / "manifest.json").exists()
+    assert not (root / "data" / "lps" / "transition_manifest.json").exists()
+    assert file_bytes((ledger, positions)) == before

@@ -71,6 +71,7 @@ measurements and second annual cycle remain separate acceptance objectives.
 | SYS-15 shared folio | Unchanged CAS preserves 70/30 attribution; new 10 units block publication until human review; wrong total and stale token rejected with both files unchanged |
 | SYS-16 partial factual publication | Inject error between the two CAS file replacements; detect inconsistent book in LPS, LFS and CAS retry; restore both files from known private backup and replay normalized history |
 | SYS-17 stale Transition safety | Same interrupted publication after committed review must prevent LTS from issuing proposals based on mismatched factual sources |
+| SYS-18 later physical events | Offsetting post-boundary purchase/redemption cannot authorize planning even when net balances match |
 
 Run `python -m pytest -q python/tests/system/test_factual_safety.py`.
 
@@ -80,7 +81,11 @@ The test does not verify actual tax law or execute trades. The injected
 CAS failure is a controlled second-replacement exception, not an OS crash.
 Current CAS publication is not pair-atomic; manual coherent backup recovery
 is an explicit existing operational requirement, not an automatic recovery
-claim. SYS-17 is an intentional fail-closed acceptance requirement: if it
-fails, keep the draft open and repair the production boundary before merge.
-Do not relax physical conservation or change economic expected values to
-obtain a green test. No production source or family data is modified here.
+claim. The initial CI run (49359901118: 548 passed, 1 failed) confirmed
+SYS-17: LTS returned success and published proposals from an inconsistent
+book. The targeted correction validates exact per-holding physical totals
+using the canonical LPS primitive and rejects later unit events before
+allocation, with the same loaded ledger used for lot calculation. SYS-18
+covers offsetting later events. No scientific or allocation rule changes,
+no real family data changes. This does not implement automatic CAS
+pair-wide recovery or a new review provenance contract.

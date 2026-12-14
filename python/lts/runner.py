@@ -15,6 +15,7 @@ from lfs.layout import purpose_intent_path
 from lfs.reviewed_capital import load_reviewed_capital, reviewed_capital_path
 from core.hashing import sha256_file
 from lps.position_persistence import read_positions
+from lps.positions import validate_physical_book
 from lps.transaction_persistence import read_transactions
 
 from .allocation_cascade import (
@@ -167,6 +168,17 @@ def run_lts_transition(
         )
         additional_capital = sum(reviewed.values(), Decimal("0")) - sum(_purpose_capital_from_positions(current_input.active_positions).values(), Decimal("0"))
         reviewed_hash = sha256_file(publication)
+    # Physical facts must agree before deriving lots or planning any trades.
+    # Hash stability alone does not establish consistency between two files:
+    # interrupted CAS publication can leave each file stable but mismatched.
+    transactions = read_transactions(transactions_path) if lot_locks_applied else None
+    if transactions is not None:
+        if any(t.units and t.transaction_date > valuation_date for t in transactions):
+            raise ValueError("Transaction evidence extends beyond the transition boundary; reconcile LPS before planning.")
+        validate_physical_book(
+            persisted_positions, transactions,
+            mismatch_message="Position units disagree with the Transaction ledger; reconcile LPS before planning.",
+        )
     formation = build_formation_intent(
         purposes_path=purposes_path,
         positions_path=positions_path,
@@ -178,7 +190,7 @@ def run_lts_transition(
     cascade = build_allocation_cascade(
         current_positions,
         formation,
-        transactions=read_transactions(transactions_path) if lot_locks_applied else None,
+        transactions=transactions,
         classifications=classifications if lot_locks_applied else None,
         as_of=valuation_date if lot_locks_applied else None,
         existing_positions=persisted_positions,
