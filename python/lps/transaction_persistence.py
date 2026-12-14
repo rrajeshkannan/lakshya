@@ -6,6 +6,7 @@ import csv
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from core.persistence import atomic_path
 
 from .transactions import Transaction
 
@@ -37,23 +38,24 @@ def write_transactions(path: Path, transactions: list[Transaction]) -> None:
             transaction.source_description,
         ),
     )
-    with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=TRANSACTION_FIELDS)
-        writer.writeheader()
-        for transaction in ordered:
-            writer.writerow(
-                {
-                    "transaction_date": transaction.transaction_date.isoformat(),
-                    "event_type": transaction.event_type,
-                    "investor": transaction.investor,
-                    "folio": transaction.folio,
-                    "isin": transaction.isin,
-                    "units": _text(transaction.units),
-                    "amount": _text(transaction.amount),
-                    "price": _text(transaction.price),
-                    "source_description": transaction.source_description,
-                }
-            )
+    with atomic_path(path) as temporary:
+        with temporary.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=TRANSACTION_FIELDS)
+            writer.writeheader()
+            for transaction in ordered:
+                writer.writerow(
+                    {
+                        "transaction_date": transaction.transaction_date.isoformat(),
+                        "event_type": transaction.event_type,
+                        "investor": transaction.investor,
+                        "folio": transaction.folio,
+                        "isin": transaction.isin,
+                        "units": _text(transaction.units),
+                        "amount": _text(transaction.amount),
+                        "price": _text(transaction.price),
+                        "source_description": transaction.source_description,
+                    }
+                )
 
 
 def read_transactions(path: Path) -> list[Transaction]:

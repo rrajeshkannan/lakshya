@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import isfinite
-from typing import Iterable, Mapping, Sequence
+from typing import Callable, Iterable, Mapping, Sequence
 
 
 @dataclass(frozen=True)
@@ -61,19 +61,25 @@ def dominates(
 def non_dominated_frontier(
     objects: Iterable[Mapping[str, float]],
     dimensions: Sequence[Dimension],
+    *,
+    on_dominated: Callable[[int, int], None] | None = None,
 ) -> list[Mapping[str, float]]:
     """Return every globally non-dominated object, preserving input order.
 
     [lakshya] The frontier is evaluated against the complete candidate set,
     not a mutable basket. This prevents candidate arrival order from changing
-    the mathematical frontier.
+    the mathematical frontier. The optional callback records the first
+    proven dominance witness (candidate index, dominator index) in this
+    very comparison pass, without another search.
     """
     candidates = list(objects)
-    return [
-        candidate
-        for i, candidate in enumerate(candidates)
-        if not any(
-            j != i and dominates(other, candidate, dimensions)
-            for j, other in enumerate(candidates)
-        )
-    ]
+    frontier = []
+    for i, candidate in enumerate(candidates):
+        for j, other in enumerate(candidates):
+            if j != i and dominates(other, candidate, dimensions):
+                if on_dominated is not None:
+                    on_dominated(i, j)
+                break
+        else:
+            frontier.append(candidate)
+    return frontier

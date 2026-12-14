@@ -13,6 +13,7 @@ from decimal import Decimal, ROUND_HALF_EVEN
 from io import StringIO
 from pathlib import Path
 from typing import Mapping, Sequence
+from core.persistence import write_text_atomic
 
 UNIT_QUANTUM = Decimal("0.001")
 PERCENT_QUANTUM = Decimal("0.000001")
@@ -251,10 +252,7 @@ def write_execution_playbook(
 ) -> tuple[Path, tuple[ExecutionPlaybookRow, ...]]:
     """Read cascade slices and write ``execution_playbook.csv`` atomically."""
     rows = build_execution_playbook(read_transition_slice_rows(slices_path))
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_suffix(destination.suffix + ".tmp")
-    temporary.write_text(export_execution_playbook_csv(rows), encoding="utf-8")
-    temporary.replace(destination)
+    write_text_atomic(destination, export_execution_playbook_csv(rows))
     return destination, rows
 
 

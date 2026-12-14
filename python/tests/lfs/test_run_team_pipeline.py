@@ -126,3 +126,27 @@ def test_runner_emits_fund_dominator_audit(monkeypatch):
     assert "FUND_DOMINATED loser=A dominator=B" in captured
     assert "FUND_FRONTIER admitted=2 survivors=1 eliminated=1" in captured
     assert "TEAM_CANDIDATE_UNIVERSE size_1=1 total=1" in captured
+
+
+
+def test_fund_audit_reuses_exact_gate_evidence_without_second_metric_pass(tmp_path, monkeypatch):
+    from lfs.mission.team_analysis import fund_frontier as gate
+    calls = []
+    values = {"A": {"x": 10, "y": 5}, "B": {"x": 9, "y": 6}, "C": {"x": 8, "y": 4}}
+    def measure(item, nav):
+        calls.append(item.isin)
+        return item, values[item.isin]
+    monkeypatch.setattr(gate, "fund_comparator_values", measure)
+    monkeypatch.setattr("lfs.mission.team_analysis.run_team_pipeline.team_frontier_from_histories",
+                        lambda funds, fund_histories, dimensions, **kw: list(funds))
+    funds = [fund(isin) for isin in values]
+    dims = (Dimension("x","up"), Dimension("y","down"))
+    histories = {isin: None for isin in values}
+    audit = tmp_path/"audit.csv"
+    result = run_team_pipeline(funds=funds, fund_histories=histories, dimensions=dims, fund_audit_path=audit)
+    assert [f.isin for f in result] == ["A", "C"]
+    assert calls == ["A", "B", "C"]
+    assert pd.read_csv(audit).to_dict("records") == [
+        {"loser":"B","dominator":"A","dimension":"x","direction":"up","loser_value":9,"dominator_value":10,"comparison":"dominator_ge_loser"},
+        {"loser":"B","dominator":"A","dimension":"y","direction":"down","loser_value":6,"dominator_value":5,"comparison":"dominator_le_loser"},
+    ]

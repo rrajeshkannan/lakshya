@@ -20,8 +20,10 @@ def value_position(
         return position
 
     _observation_date, nav = nav_store.as_of(valuation_as_of_date)
-    nav_decimal = Decimal(str(nav))
+    return _valued(position, Decimal(str(nav)))
 
+
+def _valued(position: Position, nav_decimal: Decimal) -> Position:
     return Position(
         id=position.id,
         units=position.units,
@@ -38,17 +40,21 @@ def value_positions(
 ) -> list[Position]:
     """Value every Position, retaining zero-unit historical Positions."""
     valued = []
+    applicable: dict[str, Decimal] = {}
     for position in positions:
         if position.units == 0:
             valued.append(position)
             continue
 
         isin = position.id.isin
-        try:
-            store = nav_stores[isin]
-        except KeyError as exc:
-            raise KeyError(f"No NAV evidence store for ISIN {isin}") from exc
-        valued.append(value_position(position, store, valuation_as_of_date))
+        if isin not in applicable:
+            try:
+                store = nav_stores[isin]
+            except KeyError as exc:
+                raise KeyError(f"No NAV evidence store for ISIN {isin}") from exc
+            _, nav = store.as_of(valuation_as_of_date)
+            applicable[isin] = Decimal(str(nav))
+        valued.append(_valued(position, applicable[isin]))
 
     return valued
 

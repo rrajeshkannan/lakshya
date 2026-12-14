@@ -10,16 +10,17 @@ from __future__ import annotations
 import csv
 import json
 from collections import defaultdict
-from hashlib import sha256
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, ROUND_HALF_EVEN
 from pathlib import Path
 
 from core.hashing import sha256_file
+from core.persistence import write_json_atomic
 from .position_persistence import read_positions
+from .positions import validate_physical_book
 from .transaction_persistence import read_transactions
-from .transactions import Transaction
+from .transactions import Transaction, decimal_text as _decimal_text, transaction_evidence as _evidence, transaction_evidence_id as _evidence_id
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -75,34 +76,6 @@ class ReconciliationResult:
     progress: tuple[dict, ...] = ()
 
 
-def _decimal_text(value: Decimal | None) -> str | None:
-    if value is None:
-        return None
-    if not value.is_finite():
-        raise ValueError("Non-finite Transaction evidence.")
-    raw = format(value, "f")
-    return raw.rstrip("0").rstrip(".") if "." in raw and value else (raw if value else "0")
-
-
-def _evidence(transaction: Transaction) -> dict:
-    return {
-        "date": transaction.transaction_date.isoformat(),
-        "event_type": transaction.event_type,
-        "investor": transaction.investor,
-        "folio": transaction.folio,
-        "isin": transaction.isin,
-        "units": _decimal_text(transaction.units),
-        "amount": _decimal_text(transaction.amount),
-        "price": _decimal_text(transaction.price),
-        "description": transaction.source_description,
-    }
-
-
-def _evidence_id(evidence: dict) -> str:
-    return sha256(json.dumps(evidence, sort_keys=True, separators=(",", ":"),
-                             ensure_ascii=False).encode()).hexdigest()
-
-
 def _same_source(order, transaction):
     return (transaction.investor, transaction.folio, transaction.isin) == (
         order["source_investor"], order["source_folio"], order["source_isin"])
@@ -120,24 +93,6 @@ def _is_purchase(t):
     # SIP, dividend reinvestment and switches are not assumed to be a
     # cash reinvestment of this order.
     return t.event_type.strip() == "Purchase" and t.units is not None and t.units > 0
-
-
-def _validate_book(positions_path, transactions):
-    positions = read_positions(positions_path)
-    if len({p.id.key for p in positions}) != len(positions):
-        raise ValueError("Duplicate established Position identity.")
-    actual, observed = defaultdict(Decimal), defaultdict(Decimal)
-    for p in positions:
-        if not p.units.is_finite() or p.units < 0:
-            raise ValueError("Invalid established units.")
-        actual[(p.id.investor, p.id.folio, p.id.isin)] += p.units
-    for t in transactions:
-        if t.units is not None:
-            if not t.units.is_finite():
-                raise ValueError("Invalid observed Transaction units.")
-            observed[(t.investor, t.folio, t.isin)] += t.units
-    if {k: v for k, v in actual.items() if v} != {k: v for k, v in observed.items() if v}:
-        raise ValueError("Position units disagree with the CAS Transaction ledger; resolve import first.")
 
 
 def _valid_target_folio(order, folio):
@@ -348,7 +303,8 @@ def reconcile(
     if len(by_order) != len(orders):
         raise ValueError("Duplicate transition order ID.")
     transactions = read_transactions(transactions_path)
-    _validate_book(positions_path, transactions)
+    validate_physical_book(read_positions(positions_path), transactions,
+                           mismatch_message="Position units disagree with the CAS Transaction ledger; resolve import first.")
     if observation_as_of is not None and any(t.units and t.transaction_date > observation_as_of for t in transactions):
         raise ValueError("Transaction evidence extends beyond the observation date.")
     by_evidence = defaultdict(list)
@@ -548,9 +504,7 @@ def _validate_order(order: object, index: int, path: Path) -> None:
 
 
 def _replace_json(path: Path, payload: dict[str, object]) -> None:
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    write_json_atomic(path, payload, indent=2)
 
 
 __all__ = [

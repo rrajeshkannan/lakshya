@@ -5,14 +5,9 @@ from collections import Counter, defaultdict
 from decimal import Decimal
 from typing import Sequence
 
-from lps.positions import Position, PositionId, reconstruct_positions
+from lps.positions import Position, PositionId, reconstruct_positions, physical_key, validate_physical_book
 from lps.attribution_review import accepted_allocation, review_rows
 from lps.transactions import Transaction
-
-
-def physical_key(value: Position | Transaction) -> tuple[str, str, str]:
-    identity = value.id if isinstance(value, Position) else value
-    return identity.investor, identity.folio, identity.isin
 
 
 def _unit_events(transactions: Sequence[Transaction]) -> dict:
@@ -50,10 +45,7 @@ def preserve_investor_slices(
         raise ValueError("CAS contains unexpected Investor identity.")
     prior = [t for t in prior_transactions if t.investor == investor]
     old = [p for p in existing if p.id.investor == investor]
-    if len({p.id.key for p in old}) != len(old):
-        raise ValueError("Duplicate existing Position identity.")
-    if any(not p.units.is_finite() or p.units < 0 for p in old):
-        raise ValueError("Invalid existing Position units.")
+    validate_physical_book(old, prior, mismatch_message="Existing Position units do not match the prior Transaction ledger; reconcile before CAS replacement.")
     groups = defaultdict(list)
     for p in old:
         groups[physical_key(p)].append(p)
@@ -64,10 +56,6 @@ def preserve_investor_slices(
         if counts - incoming_events.get(key, Counter()):
             raise ValueError(f"CAS omits or revises prior unit-bearing evidence for {key}; reconcile the source history first.")
     observed = {physical_key(p): p for p in reconstruct_positions(list(incoming_transactions))}
-    before = {physical_key(p): p.units for p in reconstruct_positions(prior) if p.units}
-    if before != {key: sum((p.units for p in group), Decimal(0))
-                  for key, group in groups.items() if any(p.units for p in group)}:
-        raise ValueError("Existing Position units do not match the prior Transaction ledger; reconcile before CAS replacement.")
     rebuilt = []
     ambiguous = {}
     allocations = allocations or {}

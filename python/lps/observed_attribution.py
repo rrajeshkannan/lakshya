@@ -17,10 +17,11 @@ from shutil import rmtree
 
 from core.hashing import sha256_file
 from .attribution_review import accepted_allocation, key, observation_digest, purpose_names, read_allocations, review_rows, write_review
-from .positions import Position, PositionId
+from .positions import Position, PositionId, validate_physical_book
 from .position_persistence import read_positions, write_positions
 from .transaction_persistence import read_transactions
-from .reconciliation import _evidence, _evidence_id, _load_manifest, _verify_claims, _validate_book
+from .reconciliation import _load_manifest, _verify_claims
+from .transactions import transaction_evidence as _evidence, transaction_evidence_id as _evidence_id
 from .attribution_promotion import _replace_positions
 
 ZERO = Decimal(0)
@@ -88,7 +89,7 @@ def reconcile_attribution(*, data_root: Path, as_of: date,
         paths.append(allocation_path)
     sources = {p: sha256_file(p) for p in paths}
     positions, transactions = read_positions(book), read_transactions(ledger)
-    _validate_book(book, transactions)
+    validate_physical_book(positions, transactions)
     if any(t.units and t.transaction_date > as_of for t in transactions):
         raise ValueError("Transaction evidence extends beyond observation date.")
     purposes = purpose_names(intent)

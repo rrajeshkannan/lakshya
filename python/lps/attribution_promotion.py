@@ -12,14 +12,10 @@ from shutil import rmtree
 
 from core.hashing import sha256_file
 from .position_persistence import read_positions, write_positions
-from .positions import Position, PositionId, reconstruct_positions
+from .positions import Position, PositionId, physical_key as _key, validate_physical_book
 from .transaction_persistence import read_transactions
 
 ZERO = Decimal("0")
-
-
-def _key(position: Position) -> tuple[str, str, str]:
-    return position.id.investor, position.id.folio, position.id.isin
 
 
 def _amount(value: str) -> Decimal:
@@ -103,22 +99,17 @@ def promote_retained(
     with sources["purpose_intent"].open(newline="", encoding="utf-8") as handle:
         purposes = {row["name"].strip() for row in csv.DictReader(handle)}
     positions = read_positions(positions_path)
-    if len({p.id.key for p in positions}) != len(positions):
-        raise ValueError("Duplicate factual Position identity.")
+    transactions = read_transactions(sources["transactions"])
+    validate_physical_book(positions, transactions,
+                           mismatch_message="Physical Position units do not match historical Transactions.")
     active = defaultdict(list)
     for position in positions:
-        if not position.units.is_finite() or position.units < ZERO:
-            raise ValueError("Invalid factual Position units.")
         if position.units:
             if not position.purpose or position.purpose not in purposes:
                 raise ValueError("Unresolved current Purpose attribution.")
             active[_key(position)].append(position)
-    transactions = read_transactions(sources["transactions"])
     if any(t.transaction_date > as_of and t.units for t in transactions):
         raise ValueError("Later physical transactions exist; reconcile before accepting.")
-    observed = {_key(p): p.units for p in reconstruct_positions(transactions) if p.units}
-    if observed != {key: sum((p.units for p in group), ZERO) for key, group in active.items()}:
-        raise ValueError("Physical Position units do not match historical Transactions.")
     with slices_path.open(newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     groups = defaultdict(list)

@@ -14,15 +14,10 @@ from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
 
-from .positions import Position, PositionId
-from .reconciliation import _decimal_text, _evidence
+from .positions import Position, PositionId, physical_key as key
+from .transactions import decimal_text as _decimal_text, transaction_evidence as _evidence
 
 FIELDS = ("investor", "folio", "isin", "slice", "units", "purpose", "observation_sha256")
-
-
-def key(value):
-    identity = value.id if isinstance(value, Position) else value
-    return identity.investor, identity.folio, identity.isin
 
 
 def purpose_names(path):
