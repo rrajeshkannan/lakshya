@@ -10,15 +10,19 @@ boundary T. Never use the synthetic acceptance data as family records.
 - Record the intended as-of date, repository revision, Python environment
   and operator-approved Fund scope. Use `python -m pytest -q` before a
   significant release; do not confuse synthetic CI with a family run.
-- Privately archive the previous review, analytical output, LFS/LTS
-  manifests and summary, factual Position/Transaction files, order lineage
-  and settlement mapping. Confirm the backups can be read. Keep credentials
-  and CAS files outside public version control.
+- Privately preserve the previous durable annual outcomes (LFS/LTS
+  manifests and summary, committed funding, tax preflight, factual
+  Position/Transaction files, accepted attribution, order lineage and
+  settlement mapping). Confirm backups can be read. Keep credentials
+  and CAS files outside public version control. Archiving the completed
+  transient workspace is optional if the human wants additional history.
 - Resolve or explicitly retire old transition orders; archive manifest
   and mapping before replacement. Do not erase outstanding evidence.
-- If T or the admitted NAV inputs change, move the previous output tree to
-  private storage, including its dated staging history. Do not relabel old
-  analytical evidence or blindly delete output.
+- Before the first CAS import of a fresh annual sequence, clear the
+  completed `output/` workspace (including hidden runtime files), after
+  preserving any unfinished human inputs or optional history you want.
+  Never clear it between runners, during an unfinished review, or when
+  resuming interrupted computation. Do not relabel old analytical evidence.
 
 ## 2. Establish factual CURRENT
 
@@ -86,7 +90,7 @@ mechanism. Keep actual amounts distinct from planning figures.
 | Same-input interrupted Composition computation | Full LFS rerun; inspect reused and newly computed work counts |
 | FINAL missing, valid MISSION | LFS with `--resume-from mission` and same T |
 | MISSION missing/stale, valid GLOBAL and unchanged analytical inputs | LFS with `--resume-from global` and same T |
-| Changed T, Fund scope or historical NAV | Archive previous analytical workspace; fresh full LFS |
+| Changed T, Fund scope or historical NAV | Discard completed transient workspace (optional private copy); fresh full LFS |
 | Stale or changed review sources | Stop; re-establish current LPS and whole-family LFS; archive and reinitialize review |
 | Inconsistent physical book | Stop; recover coherent factual files and replay source evidence |
 | Unresolved old transition | Review and preserve history before deliberate replacement |
