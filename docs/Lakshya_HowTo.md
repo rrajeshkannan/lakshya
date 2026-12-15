@@ -981,3 +981,7 @@ Annual Purpose Staging requires an unmodified whole-family FINAL publication in 
 ## 11G. System acceptance and operational readiness
 
 See [annual operational runbook](Lakshya_Annual_Runbook.md) and [system acceptance](architecture/system_acceptance.md). LTS now rejects inconsistent physical Position/Transaction totals and unit-bearing events beyond T before lot calculation. Interrupted CAS pair publication requires recovery of both files from a coherent private backup, then replay. Do not bypass these checks. Measure the actual private annual workload before undertaking further performance optimizations.
+
+## 11H. Fresh-sequence cleanup boundary
+
+The normal operating convention is to clean the completed `output/` tree, including hidden runtime files, **once before the first LPS CAS import of a fresh annual sequence**. Keep the workspace throughout the sequence and through same-input retries or an unfinished review. Preserve durable `data/` and private acceptance evidence, including the previous tax preflight estimate for planning. A private copy of completed transient output is optional, not an input to the next annual exercise. The clean-start variant of the two-year system acceptance test exercises this boundary explicitly (SYS-24). Earlier advice to archive output applies when you want to preserve optional review history or unfinished working material; it is not a functional prerequisite for a new sequence.
