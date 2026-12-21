@@ -7,23 +7,29 @@ This is the design reference. For an annual operator, start with the [Annual Run
 ## 1. System context — C4 Level 1
 
 ```mermaid
-flowchart LR
-    H["Family<br/>[Person]<br/>Defines Purposes, reviews and accepts plans"]
-    S["Statement provider<br/>[External software system]<br/>Authoritative account history (CAS)"]
-    L["Lakshya<br/>[Software system]<br/>Observes holdings, forms plans and proposes transitions"]
-    N["mfapi.in<br/>[External software system]<br/>Historical fund NAV observations"]
-    P["AMC / investment platform<br/>[External software system]<br/>Executes authorized transactions"]
-    R["Scheme and tax information<br/>[External source]<br/>Applicable rules and costs"]
-    H -->|Supplies intent, CAS and approvals| L
-    L -->|Presents evidence, funding review and proposed orders| H
-    S -->|Delivers full-history statements| H
-    N -->|Provides observed NAV history| L
-    R -->|Informs human verification| H
-    H -->|Executes approved instructions externally| P
-    P -->|Reports executed investment activity| S
+flowchart TB
+    H["Family<br/>[Person]<br/>Sets goals and accepts plans"]
+    S["CAS provider<br/>[External system]<br/>Account statements"]
+    L["Lakshya<br/>[Software system]<br/>Observe, form, transition"]
+    N["mfapi.in<br/>[External system]<br/>Historical fund NAVs"]
+    P["AMC / investment platform<br/>[External system]<br/>Executes transactions"]
+    R["Scheme / tax information<br/>[External source]<br/>Rules and costs"]
+    H -->|Intent and approvals| L
+    L -->|Evidence and plans| H
+    S -->|Full-history CAS| H
+    N -->|NAV history| L
+    R -->|Rules for verification| H
+    H -->|Approved trades| P
+    P -->|Transaction evidence| S
+    classDef person fill:#08427b,stroke:#052e56,color:#fff
+    classDef system fill:#1168bd,stroke:#0b4f91,color:#fff
+    classDef external fill:#e2e8f0,stroke:#64748b,color:#172554
+    class H person
+    class L system
+    class S,N,P,R external
 ```
 
-**Key:** [Person] is the human decision-maker; [Software system] is within the Lakshya boundary; [External] elements are outside its authority. Arrows show labelled information/control flow. CAS = Consolidated Account Statement; AMC = asset management company; NAV = net asset value.
+**Key:** dark blue = person; blue = Lakshya; grey = external system or source. Arrows show labelled information/control flow. CAS = Consolidated Account Statement; AMC = asset management company; NAV = net asset value.
 
 The family decides what matters, accepts Purpose attribution and funding, and performs external transactions. Lakshya never places trades. New authoritative evidence, not a previous plan, establishes the next factual book.
 
@@ -34,44 +40,47 @@ One local, file-based Python application ecosystem. The five command-line applic
 ```mermaid
 flowchart TB
     H["Family operator<br/>[Person]"]
-    S["CAS provider<br/>[External software system]"]
-    N["mfapi.in<br/>[External software system]"]
+    S["CAS provider<br/>[External system]"]
+    N["mfapi.in<br/>[External system]"]
     subgraph L["Lakshya [Software system]"]
         direction TB
-        subgraph P["LPS — Position"]
-            I["CAS import<br/>[Container: Python CLI]<br/>Establish transactions and observed units"]
-            O["Observation and reconciliation<br/>[Container: Python CLI]<br/>Value holdings and accept attribution"]
-        end
-        subgraph F["LFS — Formation"]
-            A["Formation<br/>[Container: Python CLI]<br/>Select one FINAL Composition per Purpose"]
-            V["Purpose Staging<br/>[Container: Python CLI]<br/>Review and commit funding"]
-        end
-        subgraph T["LTS — Transition"]
-            X["Transition<br/>[Container: Python CLI]<br/>Produce constrained proposals"]
-        end
-        Q[("Source statements<br/>[Container: local PDF files]<br/>input/")]
-        D[("Durable outcomes<br/>[Container: CSV, JSON, TXT]<br/>data/")]
-        W[("Transient workspace<br/>[Container: CSV, JSON, logs]<br/>output/")]
+        Q[("Source PDFs<br/>[File store]<br/>input/")]
+        I["LPS: CAS import<br/>[Python CLI]<br/>Observe units"]
+        O["LPS: Observation<br/>[Python CLI]<br/>Value and reconcile"]
+        A["LFS: Formation<br/>[Python CLI]<br/>Select FINAL"]
+        V["LFS: Purpose Staging<br/>[Python CLI]<br/>Commit funding"]
+        X["LTS: Transition<br/>[Python CLI]<br/>Propose orders"]
+        D[("Durable outcomes<br/>[CSV, JSON, TXT]<br/>data/")]
+        W[("Transient evidence<br/>[CSV, JSON, logs]<br/>output/")]
     end
-    S -->|PDF through family operator| Q
-    Q -->|Supplies original PDF via filesystem| I
-    H -->|Invokes shell command| I
-    H -->|Invokes shell command and attribution acceptance| O
-    H -->|Invokes shell command| A
-    H -->|Runs review turns and commits via shell| V
-    H -->|Invokes shell command and reviews proposal| X
-    I -->|Reads and replaces factual CSVs| D
-    O -->|Reads and updates factual CSVs, NAV JSON, receipts| D
-    N -->|Historical NAV via HTTPS JSON| O
-    A -->|Reads scope, NAV and intent; writes FINAL and provenance| D
-    A -->|Reads and writes analytical evidence, checkpoints| W
-    V -->|Reads FINAL and intent; writes committed funding| D
-    V -->|Reads evidence; writes turn state and reviews| W
-    X -->|Reads CURRENT and committed intent; writes proposal and order lineage| D
-    X -->|Checks review state when present| W
+    S -->|PDF via operator| Q
+    Q -->|Source PDF| I
+    H -->|Shell: import| I
+    H -->|Shell: observe| O
+    H -->|Shell: form| A
+    H -->|Shell: review| V
+    H -->|Shell: plan| X
+    N -->|HTTPS: NAV JSON| O
+    I -->|Factual book| D
+    O -->|NAV, book, receipts| D
+    A -->|Inputs and FINAL| D
+    V -->|Intent and funding| D
+    X -->|CURRENT, TARGET, plans| D
+    A -->|Evidence, checkpoints| W
+    V -->|Evidence and turns| W
+    X -->|Review state check| W
+    classDef cli fill:#1168bd,stroke:#0b4f91,color:#fff
+    classDef store fill:#dbeafe,stroke:#1d4ed8,color:#172554
+    classDef person fill:#08427b,stroke:#052e56,color:#fff
+    classDef external fill:#e2e8f0,stroke:#64748b,color:#172554
+    class I,O,A,V,X cli
+    class Q,D,W store
+    class H person
+    class S,N external
+    style L fill:#f8fafc,stroke:#64748b,color:#172554
 ```
 
-**Key:** rectangles = persons, external systems or Python CLI applications; cylinders = local filesystem data stores (not databases); labelled boxes = boundaries. Arrows identify shell, HTTPS or filesystem reads/writes (a combined read/write label denotes a dependency on that store). `core` is a shared Python library loaded in-process by the applications, not a service.
+**Key:** dark blue = person, blue = Python CLI application container, grey = external system, cylinders = local filesystem data-store containers, enclosing box = software system boundary. Shell/HTTPS/folder labels identify communication; arrows from CLI to a store represent file-based dependencies (reads/writes). `core` is a shared Python library loaded in-process by the applications, not a service.
 
 | Bounded context | Native question | Entrypoints |
 |---|---|---|
@@ -106,26 +115,31 @@ Exactly one Purpose per accepted Position. One Purpose may have zero, one or man
 
 ## 3. Components — C4 Level 3
 
-The following views zoom into the five CLI containers. Components are Python modules or cohesive module groups; their details belong in the source code. A surrounding store is a supporting element, not a component. Relationships are in-process calls/data flow unless the filesystem is explicitly named.
+The following views zoom into the five CLI containers. Components are Python modules or cohesive module groups. **Key:** light-blue rectangles = components, grey cylinders = supporting data-store containers, grey rectangles = external systems, enclosing box = CLI container boundary. Relationships are in-process calls/data flow unless a store or external source is involved.
 
 ### 3.1 CAS import container (LPS)
 
 ```mermaid
-flowchart LR
-    P[("CAS PDF<br/>[Supporting store: input/]")]
+flowchart TB
+    P[("CAS PDF<br/>[Store: input/]")]
     subgraph I["CAS import [Python CLI]"]
-        A["Parse and validate<br/>[Component: casparser, Python]<br/>cas_import/validation"]
-        B["Normalize evidence<br/>[Component: Python]<br/>cas_import/adapter, ledger"]
-        C["Preserve and reconcile Slices<br/>[Component: Python]<br/>cas_import/slice_preservation"]
-        D["Publish coherent observation<br/>[Component: Python]<br/>cas_import/runner, persistence"]
+        A["Parse and validate<br/>[Python, casparser]<br/>cas_import/validation"]
+        B["Normalize evidence<br/>[Python]<br/>cas_import/adapter, ledger"]
+        C["Preserve and reconcile Slices<br/>[Python]<br/>cas_import/slice_preservation"]
+        D["Publish coherent observation<br/>[Python]<br/>cas_import/runner, persistence"]
         A -->|Validated blocks| B
         B -->|Incoming full-history Transactions| C
         C -->|Validated physical totals and accepted allocation| D
     end
-    Q[("Factual book<br/>[Supporting store: CSV]<br/>data/lps/")]
+    Q[("Factual book<br/>[Store: CSV]<br/>data/lps/")]
     P -->|Reads PDF| A
     Q -->|Prior Transactions and Slices| C
     D -->|Replaces Transactions and Positions individually| Q
+    classDef component fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef store fill:#e2e8f0,stroke:#64748b,color:#172554
+    class A,B,C,D component
+    class P,Q store
+    style I fill:#f8fafc,stroke:#64748b,color:#172554
 ```
 
 The importer validates parser warnings and printed unit balances, replaces only the named investor's full-history Transactions and derives units. It preserves exact unchanged shared Slices, carries single-Slice attribution forward, zeroes a fully liquidated holding, and marks a new holding unassigned. New physical events on a still-shared holding require an evidence-bound complete human allocation, even when net units are unchanged. Missing/revised prior unit transactions, inconsistent physical balances and unresolved ambiguity fail before publication. Equal date/amount/description does not imply duplicate transactions; multiplicity and running balances matter.
@@ -133,19 +147,19 @@ The importer validates parser warnings and printed unit balances, replaces only 
 ### 3.2 Observation and reconciliation container (LPS)
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph O["Observation and reconciliation [Python CLI]"]
-        N["NAV acquisition<br/>[Component: Python]<br/>nav_engine, nav_pipeline, nav_evidence"]
-        V["Valuation<br/>[Component: Python]<br/>valuator, valuation"]
-        R["Order reconciliation<br/>[Component: Python]<br/>reconciliation"]
-        A["Observed attribution<br/>[Component: Python]<br/>observed_attribution, attribution_review"]
-        B["Retained acceptance (alternate mode)<br/>[Component: Python]<br/>attribution_promotion"]
+        N["NAV acquisition<br/>[Python]<br/>nav_engine, nav_pipeline, nav_evidence"]
+        V["Valuation<br/>[Python]<br/>valuator, valuation"]
+        R["Order reconciliation<br/>[Python]<br/>reconciliation"]
+        A["Observed attribution<br/>[Python]<br/>observed_attribution, attribution_review"]
+        B["Retained acceptance (alternate mode)<br/>[Python]<br/>attribution_promotion"]
         N -->|Observed NAV at T| V
         V -->|Valued observed holdings| R
         R -->|Verified purchase lineage| A
     end
     S["mfapi.in<br/>[External software system]"]
-    D[("NAV, factual book, manifests, mapping and receipts<br/>[Supporting store: data/]")]
+    D[("NAV, factual book, manifests, mapping and receipts<br/>[Store: data/]")]
     S -->|HTTPS NAV history| N
     N -->|Updates NAV JSON| D
     D -->|Reads holdings and applicable NAV| V
@@ -155,6 +169,13 @@ flowchart LR
     A -->|Accepts observed allocation, records private receipt| D
     D -->|Reads exact reviewed proposal and current source hashes| B
     B -->|Promotes fully retained Slices, records private receipt| D
+    classDef component fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef store fill:#e2e8f0,stroke:#64748b,color:#172554
+    class N,V,R,A,B component
+    class D store
+    style O fill:#f8fafc,stroke:#64748b,color:#172554
+    classDef external fill:#e2e8f0,stroke:#64748b,color:#172554
+    class S external
 ```
 
 **Time and evidence:** transaction-through date and valuation-as-of date are distinct. NAV is sparse, observed only; choose the latest actual print on or before T, without interpolation or fabricated holidays. Market value = units × NAV. A review at T validates persisted values, exact physical units against Transactions and no later unit-bearing events. LPS fetches NAV for active holdings; additional admitted fund history must be obtained separately through the same LPS helper. A source correction invalidates affected analytical evidence.
@@ -167,14 +188,14 @@ The read-only `lps/purpose_capital.py` projection is also callable in-process by
 
 ```mermaid
 flowchart TD
-    D[("Scope, NAV history, Purpose intent and observed book<br/>[Supporting store: data/]")]
+    D[("Scope, NAV history, Purpose intent and observed book<br/>[Store: data/]")]
     subgraph F["Formation [Python CLI]"]
-        I["Prepare inputs at T<br/>[Component: Python]<br/>run_input_stage, LPS purpose_capital"]
-        A["FUND and TEAM<br/>[Component: Python / NumPy / pandas]<br/>mission/team_analysis"]
-        B["COMPOSITION and GLOBAL<br/>[Component: Python process pool]<br/>composition_evidence_stage, global_composition_stage"]
-        C["MISSION and trajectories<br/>[Component: Python process pool]<br/>mission_purpose_worker, trajectory_stage"]
-        E["FINAL<br/>[Component: Python / NumPy / pandas]<br/>final/compromise_programming"]
-        P["Family FINAL publication<br/>[Component: Python]<br/>final/archival, final/publication"]
+        I["Prepare inputs at T<br/>[Python]<br/>run_input_stage, LPS purpose_capital"]
+        A["FUND and TEAM<br/>[Python, NumPy, pandas]<br/>mission/team_analysis"]
+        B["COMPOSITION and GLOBAL<br/>[Python process pool]<br/>composition_evidence_stage, global_composition_stage"]
+        C["MISSION and trajectories<br/>[Python process pool]<br/>mission_purpose_worker, trajectory_stage"]
+        E["FINAL<br/>[Python, NumPy, pandas]<br/>final/compromise_programming"]
+        P["Family FINAL publication<br/>[Python]<br/>final/archival, final/publication"]
         I -->|Admitted Funds and NAV histories| A
         A -->|Surviving Teams| B
         B -->|GLOBAL identities and reusable fingerprints| C
@@ -182,12 +203,17 @@ flowchart TD
         C -->|Qualified MISSION candidates| E
         E -->|One selected Composition per Purpose| P
     end
-    W[("Fingerprints, frontiers, Achievability, diagnostics and checkpoints<br/>[Supporting store: output/]")]
+    W[("Fingerprints, frontiers, Achievability, diagnostics and checkpoints<br/>[Store: output/]")]
     D -->|Reads authoritative inputs| I
     B -->|Persists independent work units and GLOBAL| W
     C -->|Persists Purpose evidence| W
     E -->|Persists FINAL evidence and completion marker| W
     P -->|Publishes summary and source/evidence hashes| D
+    classDef component fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef store fill:#e2e8f0,stroke:#64748b,color:#172554
+    class I,A,B,C,E,P component
+    class D,W store
+    style F fill:#f8fafc,stroke:#64748b,color:#172554
 ```
 
 Formation introduces information only when a stage earns the need for it.
@@ -215,14 +241,14 @@ These scientific decisions, including metrics, weight grid, percentile semantics
 ### 3.4 Purpose Staging container (LFS)
 
 ```mermaid
-flowchart LR
-    D[("Current FINAL, Purpose intent and observed capital<br/>[Supporting store: data/]")]
-    W[("Dated review and immutable completed turns<br/>[Supporting store: output/]")]
+flowchart TB
+    D[("Current FINAL, Purpose intent and observed capital<br/>[Store: data/]")]
+    W[("Dated review and immutable completed turns<br/>[Store: output/]")]
     subgraph R["Purpose Staging [Python CLI]"]
-        I["Validate and initialize<br/>[Component: Python]<br/>final/publication, purpose_staging_adapter"]
-        T["Apply human turn<br/>[Component: Python / Decimal]<br/>purpose_staging/staging"]
-        V["Present consequences<br/>[Component: Python]<br/>review_surface, staging_history"]
-        C["Commit reviewed capital<br/>[Component: Python / Decimal]<br/>staging, reviewed_capital"]
+        I["Validate and initialize<br/>[Python]<br/>final/publication, purpose_staging_adapter"]
+        T["Apply human turn<br/>[Python, Decimal]<br/>purpose_staging/staging"]
+        V["Present consequences<br/>[Python]<br/>review_surface, staging_history"]
+        C["Commit reviewed capital<br/>[Python, Decimal]<br/>staging, reviewed_capital"]
         I -->|Baseline| T
         T -->|Revised allocation and Achievability| V
         V -->|Human approval and both pools zero| C
@@ -231,6 +257,11 @@ flowchart LR
     W -->|Reads existing working state and human input| T
     V -->|Writes next input, comparison and snapshot| W
     C -->|Publishes committed intent and reviewed capital| D
+    classDef component fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef store fill:#e2e8f0,stroke:#64748b,color:#172554
+    class I,T,V,C component
+    class D,W store
+    style R fill:#f8fafc,stroke:#64748b,color:#172554
 ```
 
 Formation and funding are separate decisions. FINAL, desired target and due date are frozen during staging. The human controls capital and SIP reductions, pool acquisition percentages and declared additional commitments. No hidden Purpose ranking. Both pools conserve resources separately:
@@ -246,14 +277,14 @@ COMMIT requires empty pools and explicit approval. `reviewed_capital.json` prese
 
 ```mermaid
 flowchart TD
-    D[("Economic CURRENT and committed FINAL/funding<br/>[Supporting store: data/]")]
+    D[("Economic CURRENT and committed FINAL/funding<br/>[Store: data/]")]
     subgraph T["Transition [Python CLI]"]
-        I["Validate and build TARGET<br/>[Component: Python / Decimal]<br/>current_input, formation_intent"]
-        L["Derive FIFO lots and restrictions<br/>[Component: Python]<br/>lots, physical_transaction_history"]
-        C["Retain and cascade<br/>[Component: Python / Decimal]<br/>allocation_cascade"]
-        A["New lump sum and monthly plan<br/>[Component: Python / Decimal]<br/>additional_investment, monthly_investment"]
-        P["Check rules and estimate tax<br/>[Component: Python]<br/>purchase_constraints, tax_preflight"]
-        E["Publish review and order lineage<br/>[Component: Python]<br/>execution_playbook, runner"]
+        I["Validate and build TARGET<br/>[Python, Decimal]<br/>current_input, formation_intent"]
+        L["Derive FIFO lots and restrictions<br/>[Python]<br/>lots, physical_transaction_history"]
+        C["Retain and cascade<br/>[Python, Decimal]<br/>allocation_cascade"]
+        A["New lump sum and monthly plan<br/>[Python, Decimal]<br/>additional_investment, monthly_investment"]
+        P["Check rules and estimate tax<br/>[Python]<br/>purchase_constraints, tax_preflight"]
+        E["Publish review and order lineage<br/>[Python]<br/>execution_playbook, runner"]
         I -->|Physical supply and nominal TARGET| L
         L -->|Available and restricted supply| C
         C -->|Remaining gaps and destination intent| A
@@ -265,6 +296,11 @@ flowchart TD
     end
     D -->|Reads valued book, actual Transactions, reviewed intent, rules| I
     E -->|Writes LTS artifacts and LPS transition order manifest| D
+    classDef component fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef store fill:#e2e8f0,stroke:#64748b,color:#172554
+    class I,L,C,A,P,E component
+    class D store
+    style T fill:#f8fafc,stroke:#64748b,color:#172554
 ```
 
 The annual existing book is one family pool irrespective of its previous Slice attribution. Existing chosen holdings and restricted lots are retained first, including cross-Purpose internal reattribution. Retain-and-cascade adjusts **immediate** funded weights to absorb retained surplus/restrictions while preserving exact reviewed Purpose budgets; it records why, rather than replacing FINAL. Remaining gaps are funded through redemption proceeds and additional capital in proportion to those gaps. Actual units/value are conserved; prospective money has no invented units.
