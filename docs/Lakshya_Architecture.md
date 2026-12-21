@@ -1,849 +1,425 @@
-# Lakshya Production Architecture
+# Lakshya — Architecture
 
-**Status:** Authoritative production architecture
+Lakshya is a family-specific investment-engineering system for a deliberate annual review. It separates observed facts, scientific formation, human funding decisions and feasible transition. It is not a trading platform or a generic optimizer.
 
-**Release:** FINAL / Compromise Programming v1
+This is the design reference. For an annual operator, start with the [Annual Runbook](Lakshya_Annual_Runbook.md).
 
-**As of:** 2026-09-30
+## 1. System context — C4 Level 1
 
-This document defines the wider production architecture of Lakshya. `docs/Lakshya_Domain_Model.md` records the bounded-context language and the five cross-context contracts. `docs/Lakshya_Pipeline_Sequence.md` describes execution and persistence boundaries. `docs/Lakshya_HowTo.md` describes practical reviewer operation.
+```mermaid
+flowchart TB
+    H["Family<br/>[Person]<br/>Sets goals and accepts plans"]
+    S["CAS provider<br/>[External system]<br/>Account statements"]
+    L["Lakshya<br/>[Software system]<br/>Observe, form, transition"]
+    N["mfapi.in<br/>[External system]<br/>Historical fund NAVs"]
+    P["AMC / investment platform<br/>[External system]<br/>Executes transactions"]
+    R["Scheme / tax information<br/>[External source]<br/>Rules and costs"]
+    H -->|Intent and approvals| L
+    L -->|Evidence and plans| H
+    S -->|Full-history CAS| H
+    N -->|NAV history| L
+    R -->|Rules for verification| H
+    H -->|Approved trades| P
+    P -->|Transaction evidence| S
+    classDef person fill:#08427b,stroke:#052e56,color:#fff
+    classDef system fill:#1168bd,stroke:#0b4f91,color:#fff
+    classDef external fill:#e2e8f0,stroke:#64748b,color:#172554
+    class H person
+    class L system
+    class S,N,P,R external
+```
+
+**Key:** dark blue = person; blue = Lakshya; grey = external system or source. Arrows show labelled information/control flow. CAS = Consolidated Account Statement; AMC = asset management company; NAV = net asset value.
+
+The family decides what matters, accepts Purpose attribution and funding, and performs external transactions. Lakshya never places trades. New authoritative evidence, not a previous plan, establishes the next factual book.
+
+## 2. Containers — C4 Level 2
+
+One local, file-based Python application ecosystem. The five command-line applications run as separate invocations in the three bounded contexts; they do not call each other over a service bus or API. A container here means an application or logical filesystem data store, not a Docker container.
+
+```mermaid
+flowchart TB
+    H["Family operator<br/>[Person]"]
+    S["CAS provider<br/>[External system]"]
+    N["mfapi.in<br/>[External system]"]
+    subgraph L["Lakshya [Software system]"]
+        direction TB
+        Q[("Source PDFs<br/>[File store]<br/>input/")]
+        I["LPS: CAS import<br/>[Python CLI]<br/>Observe units"]
+        O["LPS: Observation<br/>[Python CLI]<br/>Value and reconcile"]
+        A["LFS: Formation<br/>[Python CLI]<br/>Select FINAL"]
+        V["LFS: Purpose Staging<br/>[Python CLI]<br/>Commit funding"]
+        X["LTS: Transition<br/>[Python CLI]<br/>Propose orders"]
+        D[("Durable outcomes<br/>[CSV, JSON, TXT]<br/>data/")]
+        W[("Transient evidence<br/>[CSV, JSON, logs]<br/>output/")]
+    end
+    S -->|PDF via operator| Q
+    Q -->|Source PDF| I
+    H -->|Shell: import| I
+    H -->|Shell: observe| O
+    H -->|Shell: form| A
+    H -->|Shell: review| V
+    H -->|Shell: plan| X
+    N -->|HTTPS: NAV JSON| O
+    I -->|Factual book| D
+    O -->|NAV, book, receipts| D
+    A -->|Inputs and FINAL| D
+    V -->|Intent and funding| D
+    X -->|CURRENT, TARGET, plans| D
+    A -->|Evidence, checkpoints| W
+    V -->|Evidence and turns| W
+    X -->|Review state check| W
+    classDef cli fill:#1168bd,stroke:#0b4f91,color:#fff
+    classDef store fill:#dbeafe,stroke:#1d4ed8,color:#172554
+    classDef person fill:#08427b,stroke:#052e56,color:#fff
+    classDef external fill:#e2e8f0,stroke:#64748b,color:#172554
+    class I,O,A,V,X cli
+    class Q,D,W store
+    class H person
+    class S,N external
+    style L fill:#f8fafc,stroke:#64748b,color:#172554
+```
+
+**Key:** dark blue = person, blue = Python CLI application container, grey = external system, cylinders = local filesystem data-store containers, enclosing box = software system boundary. Shell/HTTPS/folder labels identify communication; arrows from CLI to a store represent file-based dependencies (reads/writes). `core` is a shared Python library loaded in-process by the applications, not a service.
+
+| Bounded context | Native question | Entrypoints |
+|---|---|---|
+| LPS (Lakshya Position System) | What capital do we actually have? | `lps.cas_import.runner`, `lps.runner` |
+| LFS (Lakshya Formation System) | What investment formation should we have? | `lfs.runner`, `lfs.review_runner` |
+| LTS (Lakshya Transition System) | How do we move from CURRENT to TARGET? | `lts.runner` |
+
+The dependencies are not merely LPS → LFS → LTS: LTS consumes independent evidence from **both** LPS and LFS.
+
+### Domain model and cross-context contracts
+
+| Concept | Meaning and ownership |
+|---|---|
+| Transaction (LPS) | Factual investment event, with its original evidence and multiplicity. Transactions establish physical units; never infer a purchase from a plan. |
+| Physical holding (LPS) | Investor + Folio + ISIN (fund identifier). This is the physical FIFO lot boundary. |
+| Position (LPS) | Investor + Folio + ISIN + Slice; Slice is a virtual Purpose-bearing portion of a physical holding. The opening book is `slice-1`. All Slices conserve the observed holding's units. |
+| Purpose (family / LFS intent) | Goal name, due date, desired target and monthly commitment. Capital is derived from LPS, not entered as a second factual field. |
+| Fund / Team / Composition (LFS) | Fund identity; a Team of 1–3 Funds; a Composition is a Team with complete positive weights totalling 100%. Fingerprints describe observed analytical behaviour, not holdings. |
+| CURRENT / TARGET | Economic CURRENT is the valued factual book at T. TARGET is committed Purpose capital × frozen FINAL weights. Neither is a new Position entity. |
+| Transition Order (LTS, reconciled by LPS) | Non-authoritative intention with an order ID, source/target holding identities, target Purpose and planned redemption units. Each leg may yield zero to many observed Transactions. |
+| Promotion / reconciliation (LPS) | Evidence establishes units; human acceptance establishes attribution. A proposal's NEW folio marker is never an actual folio. |
+
+Exactly one Purpose per accepted Position. One Purpose may have zero, one or many Positions. Unassigned observations are visible exceptions, not established Purpose allocations. A physical holding can contain several accepted Positions without a sale/rebuy. There is no Portfolio dimension, duplicate CURRENT wrapper, invented Transaction concept or generic Action entity.
+
+| Contract | Producer → consumer | Minimum semantic surface |
+|---|---|---|
+| C1 Formation Evidence | LPS → LFS | Admitted fund identities and normalized NAV histories through T; validated current capital by Purpose for MISSION. No Position/lot details or transition mechanics enter the scientific analysis. |
+| C2 Transition Evidence | LPS → LTS | Full observed Positions, relevant Transactions, valuation and accepted attribution; fund classifications and reviewed constraints required for transition. No analytical fingerprints. |
+| C3 Formation Intent | LFS → LTS | Purpose → exact committed TARGET capital, selected Composition and complete recurring budget; current reviewed provenance. No investor/folio/tax assignments. |
+| C4 Transition Proposal | LTS → human | Proposed retained/redeemed slices, orders, new-money and SIP plans, constraints and estimated tax consequences. Never execution authority. |
+| C5 Reconciliation / Promotion | Human + new sources → LPS | Explicit accepted retained allocation or verified actual execution and accepted observed attribution. Preserve order/evidence lineage; never manufacture physical facts. |
+
+## 3. Components — C4 Level 3
+
+The following views zoom into the five CLI containers. Components are Python modules or cohesive module groups. **Key:** light-blue rectangles = components, grey cylinders = supporting data-store containers, grey rectangles = external systems, enclosing box = CLI container boundary. Relationships are in-process calls/data flow unless a store or external source is involved.
+
+### 3.1 CAS import container (LPS)
+
+```mermaid
+flowchart TB
+    P[("CAS PDF<br/>[Store: input/]")]
+    subgraph I["CAS import [Python CLI]"]
+        A["Parse and validate<br/>[Python, casparser]<br/>cas_import/validation"]
+        B["Normalize evidence<br/>[Python]<br/>cas_import/adapter, ledger"]
+        C["Preserve and reconcile Slices<br/>[Python]<br/>cas_import/slice_preservation"]
+        D["Publish coherent observation<br/>[Python]<br/>cas_import/runner, persistence"]
+        A -->|Validated blocks| B
+        B -->|Incoming full-history Transactions| C
+        C -->|Validated physical totals and accepted allocation| D
+    end
+    Q[("Factual book<br/>[Store: CSV]<br/>data/lps/")]
+    P -->|Reads PDF| A
+    Q -->|Prior Transactions and Slices| C
+    D -->|Replaces Transactions and Positions individually| Q
+    classDef component fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef store fill:#e2e8f0,stroke:#64748b,color:#172554
+    class A,B,C,D component
+    class P,Q store
+    style I fill:#f8fafc,stroke:#64748b,color:#172554
+```
+
+The importer validates parser warnings and printed unit balances, replaces only the named investor's full-history Transactions and derives units. It preserves exact unchanged shared Slices, carries single-Slice attribution forward, zeroes a fully liquidated holding, and marks a new holding unassigned. New physical events on a still-shared holding require an evidence-bound complete human allocation, even when net units are unchanged. Missing/revised prior unit transactions, inconsistent physical balances and unresolved ambiguity fail before publication. Equal date/amount/description does not imply duplicate transactions; multiplicity and running balances matter.
+
+### 3.2 Observation and reconciliation container (LPS)
+
+```mermaid
+flowchart TB
+    subgraph O["Observation and reconciliation [Python CLI]"]
+        N["NAV acquisition<br/>[Python]<br/>nav_engine, nav_pipeline, nav_evidence"]
+        V["Valuation<br/>[Python]<br/>valuator, valuation"]
+        R["Order reconciliation<br/>[Python]<br/>reconciliation"]
+        A["Observed attribution<br/>[Python]<br/>observed_attribution, attribution_review"]
+        B["Retained acceptance (alternate mode)<br/>[Python]<br/>attribution_promotion"]
+        N -->|Observed NAV at T| V
+        V -->|Valued observed holdings| R
+        R -->|Verified purchase lineage| A
+    end
+    S["mfapi.in<br/>[External software system]"]
+    D[("NAV, factual book, manifests, mapping and receipts<br/>[Store: data/]")]
+    S -->|HTTPS NAV history| N
+    N -->|Updates NAV JSON| D
+    D -->|Reads holdings and applicable NAV| V
+    V -->|Writes value and valuation dates| D
+    D -->|Reads actual Transactions and order mapping| R
+    R -->|Updates execution progress, not units| D
+    A -->|Accepts observed allocation, records private receipt| D
+    D -->|Reads exact reviewed proposal and current source hashes| B
+    B -->|Promotes fully retained Slices, records private receipt| D
+    classDef component fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef store fill:#e2e8f0,stroke:#64748b,color:#172554
+    class N,V,R,A,B component
+    class D store
+    style O fill:#f8fafc,stroke:#64748b,color:#172554
+    classDef external fill:#e2e8f0,stroke:#64748b,color:#172554
+    class S external
+```
+
+**Time and evidence:** transaction-through date and valuation-as-of date are distinct. NAV is sparse, observed only; choose the latest actual print on or before T, without interpolation or fabricated holidays. Market value = units × NAV. A review at T validates persisted values, exact physical units against Transactions and no later unit-bearing events. LPS fetches NAV for active holdings; additional admitted fund history must be obtained separately through the same LPS helper. A source correction invalidates affected analytical evidence.
+
+The read-only `lps/purpose_capital.py` projection is also callable in-process by LFS: validates CURRENT at T and returns exact capital by Purpose, completing absent declared Purposes with zero. Reject undeclared active allocations and invalid valuations. It uses the latest accepted attribution, not a historical attribution replay. No intermediate Position or capital-as-of CSV.
+
+**Attribution settlement:** an order can have interleaved, partial redemptions and purchases. Auto-link an unambiguous single source order or an event exactly covering a source group; otherwise require explicit REDEEM/PURCHASE evidence. Purchase link must match the actual CAS event, and a transaction cannot be consumed twice. CLOSE is human confirmation after complete redemption and verified purchase. The recorded monetary difference is surfaced, not silently assigned a cause. Fully explained new holdings may inherit their one reviewed order-linked Purpose/Slice; all other ambiguous/residual holdings require a human allocation. Receipts bind prior allocation and observed evidence; exact accepted observations are not repeatedly prompted.
+
+### 3.3 Formation container (LFS)
+
+```mermaid
+flowchart TD
+    D[("Scope, NAV history, Purpose intent and observed book<br/>[Store: data/]")]
+    subgraph F["Formation [Python CLI]"]
+        I["Prepare inputs at T<br/>[Python]<br/>run_input_stage, LPS purpose_capital"]
+        A["FUND and TEAM<br/>[Python, NumPy, pandas]<br/>mission/team_analysis"]
+        B["COMPOSITION and GLOBAL<br/>[Python process pool]<br/>composition_evidence_stage, global_composition_stage"]
+        C["MISSION and trajectories<br/>[Python process pool]<br/>mission_purpose_worker, trajectory_stage"]
+        E["FINAL<br/>[Python, NumPy, pandas]<br/>final/compromise_programming"]
+        P["Family FINAL publication<br/>[Python]<br/>final/archival, final/publication"]
+        I -->|Admitted Funds and NAV histories| A
+        A -->|Surviving Teams| B
+        B -->|GLOBAL identities and reusable fingerprints| C
+        I -->|Purpose intent and observed capital| C
+        C -->|Qualified MISSION candidates| E
+        E -->|One selected Composition per Purpose| P
+    end
+    W[("Fingerprints, frontiers, Achievability, diagnostics and checkpoints<br/>[Store: output/]")]
+    D -->|Reads authoritative inputs| I
+    B -->|Persists independent work units and GLOBAL| W
+    C -->|Persists Purpose evidence| W
+    E -->|Persists FINAL evidence and completion marker| W
+    P -->|Publishes summary and source/evidence hashes| D
+    classDef component fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef store fill:#e2e8f0,stroke:#64748b,color:#172554
+    class I,A,B,C,E,P component
+    class D,W store
+    style F fill:#f8fafc,stroke:#64748b,color:#172554
+```
+
+Formation introduces information only when a stage earns the need for it.
+
+| Stage | Question | Production rule |
+|---|---|---|
+| FUND | How did each fund behave? | Human admission precedes scientific pruning. Calculate intrinsic Elevation and Protection; 40D weak Pareto gate. No durable Fund fingerprint is needed; audit is explanatory only. |
+| TEAM | How do Funds behave collectively? | Deterministic singleton, pair, trio population of FUND survivors. Form native collective NAV first, then the same 40D gate. |
+| COMPOSITION / GLOBAL | Where does capital sit within a Team? | Positive 5% weight partitions: 1, 19, 171 candidates for one, two, three Funds respectively. Persist identity/weights, native trajectory evidence, full/compact fingerprints; 40D GLOBAL non-dominated frontier. |
+| MISSION | Can a Composition serve a particular Purpose? | For a finite goal (target, due date and explicit monthly amount, including zero), require observed upper return at least the required annual return; then Protection-only Pareto frontier. Open-ended goals skip the finite-return gate. Trajectory observation describes evidence; it never eliminates survivors. |
+| FINAL | Which qualified Composition is the best practical compromise? | Population-relative desirability and minimum unweighted L2 distance from Utopia. No further elimination or human preference weights. |
+
+**Scientific contract (do not change in a refactor):**
+
+- Elevation: rolling CAGR = (end NAV / start NAV)^(1/years) − 1, using the latest real observation on or before the lookback date. Seven upward metrics (min, P25, median, P75, max, mean, positive-period %) at 3/5/7/10 years = 28 dimensions.
+- Protection: severity = 1 − NAV / running high-water mark. Twelve downward dimensions: median, P75/P90/P95/P99/max severity, and proportions of observations at or above 5/10/15/20/25/30% severity. No benchmark or recovery-time lens in this gate.
+- Weak Pareto dominance requires no worse on every declared dimension and strictly better on at least one. Missing or non-finite evidence cannot establish dominance. Use streaming frontiers where needed, without changing the scientific surface. Audit explanations come from the same comparator pass.
+- **Native NAV progression is intentional:** TEAM(t) = sum of member NAV(t); COMPOSITION(t) = sum of weight × member NAV(t). Use the union of actual dates over common observed history, with the last known print per member. Do not normalize NAVs to a common starting value. These native-price aggregates are not conventional initial-capital-weighted portfolio returns and are not invariant to independently rescaling one member. This is an owner-approved design, not a defect to silently correct.
+- MISSION derives a finite horizon in whole years from the due date. Use the longest supported analytical horizon not exceeding it (3/5/7/10 years); an open-ended Purpose uses 7Y. Shorter than 3Y has no supported analytical horizon. A required return solves for the goal from current capital and end-of-month contributions; zero is sufficient if funding alone reaches it. Achievability is qualitative observed evidence, not a likelihood or forecast.
+- FINAL uses seven Elevation spokes at the selected horizon and all twelve native Protection spokes. Average-tie percentile coordinates (reverse adverse spokes) give desirability x in [0,1]. Remove constant axes within the declared tolerance. Regret = 1 − x; the winner minimizes sqrt(sum(regret²)), with L-infinity then Composition identity as deterministic secondary ordering. L-infinity measures worst regret; joint frontier, Lp sweep (1 to 10 by 0.25), leave-one-spoke and deterministic bootstrap (5,000 default) are diagnostics, not kill thresholds or forecasts.
+- Exactly one fully evidenced MISSION survivor is a valid `singleton_survivor`, not an assertion of comparative robustness. One varying spoke is valid (leave-one-spoke diagnostic unavailable). Multiple indistinguishable candidates/no varying dimensions, incomplete selected axes or no survivors are errors, not arbitrary winners.
+
+These scientific decisions, including metrics, weight grid, percentile semantics, tie-breaks, bootstrap and historical cutoffs, must change only through an explicitly agreed versioned specification and tests.
+
+### 3.4 Purpose Staging container (LFS)
+
+```mermaid
+flowchart TB
+    D[("Current FINAL, Purpose intent and observed capital<br/>[Store: data/]")]
+    W[("Dated review and immutable completed turns<br/>[Store: output/]")]
+    subgraph R["Purpose Staging [Python CLI]"]
+        I["Validate and initialize<br/>[Python]<br/>final/publication, purpose_staging_adapter"]
+        T["Apply human turn<br/>[Python, Decimal]<br/>purpose_staging/staging"]
+        V["Present consequences<br/>[Python]<br/>review_surface, staging_history"]
+        C["Commit reviewed capital<br/>[Python, Decimal]<br/>staging, reviewed_capital"]
+        I -->|Baseline| T
+        T -->|Revised allocation and Achievability| V
+        V -->|Human approval and both pools zero| C
+    end
+    D -->|Valid whole-family publication and observed capital| I
+    W -->|Reads existing working state and human input| T
+    V -->|Writes next input, comparison and snapshot| W
+    C -->|Publishes committed intent and reviewed capital| D
+    classDef component fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef store fill:#e2e8f0,stroke:#64748b,color:#172554
+    class I,T,V,C component
+    class D,W store
+    style R fill:#f8fafc,stroke:#64748b,color:#172554
+```
+
+Formation and funding are separate decisions. FINAL, desired target and due date are frozen during staging. The human controls capital and SIP reductions, pool acquisition percentages and declared additional commitments. No hidden Purpose ranking. Both pools conserve resources separately:
+
+- Staged capital + capital pool = initial displayed capital + prospective lump sum.
+- Staged monthly SIP + SIP pool = initial budget + prospective monthly SIP.
+
+Additional flags are revised cumulative commitments. Acquisitions share the available pool once per turn; paise precision and deterministic cumulative rounding prevent a created/dropped amount. Achievability is recomputed, not FINAL. A completed turn is preserved; use a compensating turn to reverse it, not an automatic restore mechanism.
+
+COMMIT requires empty pools and explicit approval. `reviewed_capital.json` preserves exact TARGET amounts with the LPS valuation residual policy, source hashes, revision, commitment totals and `COMMITTED` status. A PREPARING or stale publication cannot authorize LTS. No-op review preserves exact observed amounts, and a fully released Purpose has zero capital. The Purpose CSV remains intent-only. LPS is not mutated.
+
+### 3.5 Transition container (LTS)
+
+```mermaid
+flowchart TD
+    D[("Economic CURRENT and committed FINAL/funding<br/>[Store: data/]")]
+    subgraph T["Transition [Python CLI]"]
+        I["Validate and build TARGET<br/>[Python, Decimal]<br/>current_input, formation_intent"]
+        L["Derive FIFO lots and restrictions<br/>[Python]<br/>lots, physical_transaction_history"]
+        C["Retain and cascade<br/>[Python, Decimal]<br/>allocation_cascade"]
+        A["New lump sum and monthly plan<br/>[Python, Decimal]<br/>additional_investment, monthly_investment"]
+        P["Check rules and estimate tax<br/>[Python]<br/>purchase_constraints, tax_preflight"]
+        E["Publish review and order lineage<br/>[Python]<br/>execution_playbook, runner"]
+        I -->|Physical supply and nominal TARGET| L
+        L -->|Available and restricted supply| C
+        C -->|Remaining gaps and destination intent| A
+        C -->|Materialized slices| P
+        A -->|Prospective purchase amounts| P
+        P -->|Checks and estimated tax evidence| E
+        C -->|Slice and redemption proposals| E
+        A -->|Lump-sum and SIP proposals| E
+    end
+    D -->|Reads valued book, actual Transactions, reviewed intent, rules| I
+    E -->|Writes LTS artifacts and LPS transition order manifest| D
+    classDef component fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef store fill:#e2e8f0,stroke:#64748b,color:#172554
+    class I,L,C,A,P,E component
+    class D store
+    style T fill:#f8fafc,stroke:#64748b,color:#172554
+```
+
+The annual existing book is one family pool irrespective of its previous Slice attribution. Existing chosen holdings and restricted lots are retained first, including cross-Purpose internal reattribution. Retain-and-cascade adjusts **immediate** funded weights to absorb retained surplus/restrictions while preserving exact reviewed Purpose budgets; it records why, rather than replacing FINAL. Remaining gaps are funded through redemption proceeds and additional capital in proportion to those gaps. Actual units/value are conserved; prospective money has no invented units.
+
+FIFO is derived from factual transactions within a physical holding. The implemented lot model restricts ELSS before the third acquisition anniversary and non-ELSS equity through 365 days (the latter is a family policy, not a statutory prohibition). Do not skip restrictions when the production ledger is missing or inconsistent.
+
+Retained holdings keep their Investor/Folio/ISIN; the existing-money cascade attempts balanced investor exposure without moving retained ownership. Separate new lump sums and monthly commitments follow the family 50:50 investor policy to paise precision; monthly SIP uses the original FINAL weights, independent of immediate cascade adjustments. A new investment reuses a folio only if dedicated to the same Investor/Purpose/ISIN and remains compatible with planned attribution. Otherwise use `NEW_FOLIO_<INVESTOR>_<PURPOSE>_<ISIN_SUFFIX>`. This preserves Purpose-specific acquisition chronology and avoids unnecessary physical trades.
+
+Purchase preflight uses dated human-verified scheme/plan/channel minimums and increments for initial, subsequent and monthly purchases. It reports unknown/infeasible amounts and feasible nearby alternatives without rounding or reallocating the approved plan silently. Recheck actual proceeds and constraints at execution. Tax preflight is a durable estimate, currently implemented with fixed FY 2026–27 labels and assumptions; it is not actual tax liability or proof of current rules.
+
+LTS never executes orders, creates factual folios, invents cash, changes LPS Transactions/Positions or runs a second formation optimizer. Retained acceptance belongs to LPS and binds the full reviewed manifest to current sources before promotion. After subsequent external trades, CAS establishes real units, and verified order linkage or explicit human attribution completes the cycle.
+
+## 4. Dynamic view — one annual review and subsequent observations
+
+```mermaid
+sequenceDiagram
+    actor H as Family operator
+    participant I as LPS CAS import
+    participant O as LPS observation
+    participant F as LFS formation
+    participant V as LFS review
+    participant T as LTS transition
+    participant P as External platform
+    H->>I: Full-history CAS for each investor (date T)
+    I-->>H: Validated Transactions and units, or attribution exception
+    H->>O: Reprice and reconcile at T
+    O-->>H: Economic CURRENT and unresolved evidence
+    H->>F: Run complete family formation at T
+    F-->>H: Published FINAL per Purpose
+    H->>V: Initialize against current whole-family FINAL
+    loop Human-controlled funding turns
+        H->>V: Release/acquire capital and SIP, optionally add money
+        V-->>H: Allocation, pools and Achievability comparison
+    end
+    H->>V: Explicit commit with both pools zero
+    V-->>H: Durable committed funding intent
+    H->>T: Generate transition at T
+    T-->>H: Review proposal, purchase checks, tax estimate and digest
+    H->>O: Accept reviewed fully retained attribution
+    O-->>H: Accepted slices, unchanged physical units
+    H->>P: Execute approved transactions externally
+    loop Later actual observations
+        P-->>H: Actual transaction / statement evidence
+        H->>I: Import full history at new observation date
+        H->>O: Link actual legs and review attribution / CLOSE
+        O-->>H: Updated factual book and order progress
+    end
+```
+
+**Key:** solid arrows = operator requests/execution; dashed = results and evidence. There is no implicit service-to-service execution; requests are separate CLI invocations reading shared filesystem state from Level 2. A clean annual sequence begins only after preservation of the previous durable record. During it, review and retry state remains available.
+
+On Purpose fulfilment, external consumption is observed first. Remaining corpus and monthly commitments are deliberately redistributed through the existing review and attribution mechanisms. Remove the Purpose only after no active attribution remains and its SIP is resolved. Retirement may be the family-selected absorbing Purpose; Lakshya does not choose priorities or automate goal closure.
+
+## 5. Persistence and recovery contracts
+
+| Location | Lifetime and authority |
+|---|---|
+| `input/` | Original private CAS evidence; never commit it or passwords. |
+| `data/nav/` | Durable observed historical NAVs, not a disposable calculation cache. |
+| `data/lps/` | Durable factual Transactions/Positions, reviewer scope/constraints, transition manifest and settlement mapping. `attribution_acceptances/` is private durable evidence (Git-ignored). |
+| `data/lfs/` | Purpose intent, current FINAL archive, reviewed capital and manifest (currently contains run metadata plus publication provenance). These are durable decisions/hand-off evidence. |
+| `data/lts/` | Durable reviewed materialized slices, cascade explanation, execution playbook, separate optional investment and monthly plans, tax estimate and manifest. |
+| `output/` | Transient fingerprints, stage/frontier CSVs, per-Purpose evidence, audit/logs, `.runtime`, checkpoints, local review inputs and turn history. |
+
+The family versions durable outcomes in private history. A Historical Snapshot is a human archival boundary, not a new runner or transaction ledger. Clear the completed `output/` tree (including hidden files) only before the first CAS import of the next fresh annual sequence. A private copy of completed transient evidence is optional. Preserve unfinished work through the current sequence.
+
+**Recover expensive work, not transient history forever.** Per-composition computation uses isolated worker jobs, publishes evidence before completion, and reuses valid work on same-input restart. Preserve checkpoint seams and deterministic equality across worker counts. Cheap Purpose capital projections are recomputed in memory; no redundant snapshot file. Changed date, normalized NAV universe or history invalidates reuse. MISSION and trajectory digests bind stable Purpose inputs, excluding runtime metadata. FINAL checkpoints bind date/horizon, survivor and fingerprint bytes, bootstrap options and output hashes. Whole-family FINAL publication binds current source evidence and local FINAL/Achievability hashes; partial research cannot authorize annual staging. The full family publication drops closed Purpose rows.
+
+Atomic single-file publishing (shared `core/persistence.py`) and completion-marker-last ordering do not make multi-file publication atomic. Only one operator/writer at a time. A changed or stale review must be regenerated, not bypassed. Prior order lineage cannot be overwritten with a differing nonempty proposal until deliberately archived/retired; exact replay preserves execution evidence.
+
+Explicit limitations, not proposed features:
+
+- CAS and staging multi-file crash recovery require coherent backup/manual recovery. Reusable workspace input identity is not a content inventory of every intermediate sidecar.
+- Partial aggregate cross-order redemptions or combined purchases can be ambiguous; require explicit reconciliation. There is no automatic cash ledger, historical Purpose attribution reconstruction, restore-by-turn or closure optimizer.
+- Purchase rules are human-maintained and cover amount constraints only. Current tax-law correctness, exit costs, bank proceeds, AMC acceptance and full family performance are not established by the model or CI. Do not invent missing facts.
+- LPS/LFS/LTS remain separate responsibility boundaries; introduce neither a new framework nor wider schemas just to reduce file count. Add complexity only for a proven functional or operational need.
+
+## 6. Verification contract
+
+Run `python -m pytest -q` from the repository root. Component tests cover scientific calculations, evidence validation, allocation, persistence and reconciliation. System acceptance uses isolated synthetic workspaces and actual CLI processes, with synthetic NAVs and normalized CAS events; it neither copies real family data nor submits trades.
+
+| Case | Required outcome |
+|---|---|
+| SYS-01 | Initial observation establishes two investors/holdings from CAS and accepts unassigned attribution. |
+| SYS-02 | Genuine FUND → FINAL formation; no post-T NAV, correct whole-family publication. |
+| SYS-03 | Review releases/acquisitions, additional funding, unbalanced commit rejection, frozen FINAL, committed intent. |
+| SYS-04 | Lots/restrictions, all three purchase paths, plan/order agreement and exact budget conservation; no factual writes. |
+| SYS-05 | Retained acceptance; multi-tranche actual legs, monetary difference, explicit CLOSE, observed promotion, no replay. |
+| SYS-06 | Separate actual additional investment observation and accepted attribution, not redemption funding. |
+| SYS-07 | Missing FINAL/MISSION evidence: valid resume and rejection of invalid resume; recover identical scientific bytes. |
+| SYS-08 | Changed intent and partial FINAL cannot authorize annual review. |
+| SYS-09 | Multi-Fund/multi-survivor progression; independently verify L2/L-infinity and historical cutoff. |
+| SYS-10 | One- and two-worker cold computations produce identical scientific artifacts. |
+| SYS-11 | Interrupted Composition computation reuses only completed valid work; truncated work is recomputed. |
+| SYS-12 | Changed historical NAV rejects incompatible reuse without overwriting valid prior outputs. |
+| SYS-13 | Equity restrictions apply to individual recent FIFO lots, not the whole Fund. |
+| SYS-14 | ELSS lot restrictions preserve locked units. |
+| SYS-15 | Changed shared holding requires conserved, evidence-bound allocation; reject stale/incorrect input without factual replacement. |
+| SYS-16 | Interrupted CAS pair publication is detected; coherent backup restoration and replay recover. |
+| SYS-17 | LTS refuses inconsistent factual source after interrupted publication. |
+| SYS-18 | Later offsetting unit events cannot authorize planning at an earlier observation boundary. |
+| SYS-19 | Complete first-year plan, external execution evidence, closed orders and accepted observed attribution. |
+| SYS-20 | New annual NAV/actual consumption determines real CURRENT; stale analytical/review evidence rejected. |
+| SYS-21 | Human closes a fulfilled Purpose only through residual corpus and SIP redistribution. |
+| SYS-22 | Preserve old order lineage before replacement; accepted retained attribution leaves Transactions unchanged. |
+| SYS-23 | Remove closed Purpose only after allocation is resolved; new FINAL excludes it; old committed review cannot authorize a new plan. |
+| SYS-24 | Delete prior completed output including hidden files before next CAS; all durable file hashes survive, next annual cycle and closure succeed without restoring output. |
+
+System scenario sources: [annual lifecycle](../python/tests/system/test_annual_lifecycle.py), [comparative/recovery](../python/tests/system/test_comparative_recovery.py), [factual safety](../python/tests/system/test_factual_safety.py), [annual continuity](../python/tests/system/test_annual_continuity.py). Controlled write/interruption tests are not simulations of every OS/storage failure. Actual PDF parsing, external connectivity and actual family correctness remain operational checks.
+
+Optional performance baseline, only when needed:
+
+```bash
+python -m pip install -e ".[test]" psutil
+python python/tests/system/benchmark_lfs.py --report /tmp/lfs-benchmark.json
+```
+
+Measures cold one-/two-worker, warm full and MISSION resume time, sampled process-tree RSS and disk footprint, with identical scientific output checks and zero new fingerprints in the warm full run. Small synthetic cases are not a real-family capacity promise; summed process memory may count shared pages more than once. Measure actual private workloads before optimizing. Any failure is a finding, not a reason to revise an expected financial result just to make CI green.
 
 ---
 
-# 1. Architectural statement
-
-Lakshya is a **family-specific investment-engineering system**, not a generic optimizer.
-
-Its three bounded systems answer three different questions:
-
-```text
-LPS — Lakshya Position System
-What capital do we actually have?
-
-LFS — Lakshya Formation System
-What investment formation should we have?
-
-LTS — Lakshya Transition System
-Given what LPS tells us actually exists, and what LFS says we should have,
-how can we move from one to the other?
-```
-
-The governing principles are:
-
-> **LPS observes. LFS forms. LTS transitions.**
-
-> **Information should be introduced at the layer that genuinely earns the need for it.**
-
-> **A bounded context exposes what its consumer needs, not everything its producer happens to have.**
-
-> **Compute once. Persist immediately. Reuse forever.**
-
-The architecture separates factual observation, analytical formation, transition planning, human decision, and historical memory. No later layer is allowed to quietly become an earlier layer's optimizer.
-
----
-
-# 2. Domain map and contracts
-
-```text
-                         HUMAN
-                           │
-                           ▼
-                          LPS
-                   Lakshya Position System
-                       │              │
-             Formation Evidence      │ Transition Evidence
-                       │              │
-                       ▼              ▼
-                      LFS ────────► LTS
-             Lakshya Formation   Lakshya Transition
-                  System              System
-```
-
-This is deliberately **not** a serial pipeline.
-
-- LPS is the factual upstream system.
-- LFS consumes Formation Evidence from LPS.
-- LTS consumes Transition Evidence from LPS and Formation Intent from LFS.
-- Human review and execution remain outside the analytical systems.
-
-The five architectural contracts are:
-
-```text
-1. Formation Evidence       LPS → LFS
-2. Transition Evidence      LPS → LTS
-3. Formation Intent         LFS → LTS
-4. Transition Proposal      LTS → Human / Staging
-5. Promotion / Reconciliation
-                            accepted attribution + new evidence → LPS
-```
-
-The contracts are deliberately **purpose-built projections**, not giant objects exported from LPS or LFS.
-
----
-
-# 3. LPS — Lakshya Position System
-
-## 3.1 Native question
-
-> **What capital do we actually have?**
-
-LPS is the authoritative factual home for the family's investment world. It observes; it does not form the target architecture.
-
-It owns:
-
-- authoritative source evidence;
-- normalized Transactions;
-- historical transaction evidence;
-- first-class Positions;
-- NAV observations and valuation history;
-- Position valuation at an observation date; and
-- accepted human-maintained Position → Purpose attribution.
-
-It does not own fund selection, behavioural Fund analysis, formation stages, transition decisions, or transaction execution.
-
-## 3.2 Source boundary
-
-For mutual funds, the family's authoritative account statement / CAS is the evidence boundary for transactions and holdings/history.
-
-Family source policy:
-
-- request the statement comfortably before the earliest family mutual-fund investment;
-- include all folios, including zero-balance folios;
-- retain original unmodified PDFs;
-- enter passwords interactively and never store them;
-- treat warnings or ambiguity as stop-and-ask-human conditions;
-- perform full-history import for each annual review; and
-- review validation before accepting factual holdings.
-
-The operational source provider may change without changing the LPS contract. Parser-specific schemas remain implementation details and must not leak into LFS or LTS.
-
-## 3.3 Core data model
-
-```text
-LPS
-│
-├── Transaction
-├── Transaction
-├── ...
-│
-└── Position
-    ├── Position Identity
-    │   ├── Investor
-    │   ├── Folio
-    │   ├── ISIN
-    │   └── Slice
-    ├── Units
-    └── valuation observation when applied
-        ├── NAV
-        ├── NAV observation date
-        ├── valuation as-of date
-        └── Market Value
-```
-
-Established Position identity is:
-
-```text
-Investor + Folio + ISIN + Slice
-```
-
-The physical holding is `Investor + Folio + ISIN`. The slice is the virtual Purpose-bearing portion of that holding. The opening book is `slice-1`. Historical Transactions establish Position units and history.
-
-There is no Portfolio dimension. There is no second Position-state wrapper and no second Transaction concept merely for normalization convenience.
-
-## 3.4 Purpose mapping
-
-Purpose is human-defined. LPS records the accepted relationship:
-
-```text
-one Position → exactly one Purpose
-one Purpose  → zero, one, or many Positions
-```
-
-LPS derives Purpose capital from Position valuation. It does not infer attribution from fund identity, folio identity, transaction type, or formation intent.
-
-Unmapped Positions remain visible and require human attention. A Purpose with zero Positions is valid.
-
-## 3.5 Temporal and valuation semantics
-
-Two dates remain explicit:
-
-```text
-transaction_through_date
-valuation_as_of_date
-```
-
-They need not be equal.
-
-NAV write semantics are sparse:
-
-- store actual recorded observations;
-- do not manufacture holiday/weekend observations; and
-- do not interpolate missing calendar days.
-
-NAV read semantics are as-of:
-
-```text
-NAV as of X
-= latest recorded NAV observation on or before X
-```
-
-Statement import and valuation are separate commands. `python -m lps.cas_import.runner` parses the CAS, replaces that investor's transactions, reconstructs unit balances, and keeps Purpose attribution. It does not fetch NAV or write market value. `python -m lps.runner --as-of YYYY-MM-DD` asks `lps.nav_engine` for NAV coverage of the active holdings through that date (mfapi.in, cached under `data/nav/`), asks `lps.valuator` to set market value to units times that NAV, then reconciles `data/lps/transition_manifest.json`.
-
-## 3.6 Formation Evidence — LPS → LFS
-
-LPS exposes a purpose-built Formation Evidence projection:
-
-```text
-FormationEvidence
-├── funds
-│   └── fund identity required by formation
-└── nav_histories
-    └── ISIN → normalized NAV history
-```
-
-The fund universe represented by Positions is automatically available. Separately, the human reviewer may supply:
-
-```text
-potential_funds_in_scope
-```
-
-for additional funds not represented by Positions.
-
-No separate admissibility gate exists inside LFS. Reviewer-selected potential funds are assumed to have passed the human admissibility decision before entering this contract.
-
-Formation Evidence contains no Position attribution, transaction history, transition information, or Fund Fingerprints.
-
-Book valuation requests NAV for the ISINs of active Positions through `lps.nav_engine`. Reviewer-selected potential funds are not part of that request. `data/lps/funds_in_scope.csv` remains the admission and lock-classification list. It is not the NAV fetch list.
-
-## 3.7 Transition Evidence — LPS → LTS
-
-LPS exposes a purpose-built Transition Evidence projection:
-
-```text
-Transition Evidence
-├── Positions
-│   ├── Investor
-│   ├── Folio
-│   ├── ISIN
-│   ├── Units
-│   └── valuation observation
-│       ├── NAV
-│       ├── observation date
-│       └── Market Value
-├── Transactions
-│   └── relevant historical transaction evidence
-├── Position → Purpose attribution
-└── transition-relevant Fund metadata
-```
-
-Transactions themselves are the acquisition evidence. LTS may derive acquisition lots, holding periods, and FIFO consequences from historical Transactions rather than requiring an invented second acquisition object.
-
-Transition-relevant Fund metadata is consumer-driven. LTS may need mechanically relevant attributes such as asset/category characteristics, lock-in characteristics, or other evidence-backed transition constraints. It does not consume behavioural Fund Fingerprints.
-
-Broader Fund metadata is deliberately subject to dependency review after LTS is implemented.
-
----
-
-# 4. LFS — Lakshya Formation System
-
-## 4.1 Native question
-
-> **What investment formation should we have?**
-
-LFS owns the complete formation engine:
-
-```text
-FUND → TEAM → COMPOSITION → MISSION → FINAL
-```
-
-These are stages inside LFS, not separate bounded systems.
-
-## 4.2 FUND
-
-> **What kind of teammate is this fund?**
-
-FUND establishes observed individual-fund behavioural evidence from NAV history. Elevation and Protection are behavioural evidence families, not forecasts.
-
-The Fund Fingerprint is an LFS analytical intermediate. It is not an LPS fact and is not a cross-system contract.
-
-The Fund-level weak-Pareto pruning gate between FUND and TEAM also belongs entirely inside LFS:
-
-```text
-LFS
-  FUND
-    ↓ Fund Fingerprint
-  FUND → TEAM gate
-    ↓ surviving Funds
-  TEAM
-```
-
-LPS never needs to know the Fingerprint. LTS never needs to know it.
-
-## 4.3 TEAM
-
-> **What kind of collective do these teammates form?**
-
-TEAM forms deterministic singleton, pair, and trio candidates, maximum size 3. Collective evidence is formed from constituent Fund histories rather than by averaging Fund scores first.
-
-The declared comparator surface is:
-
-```text
-28 Elevation + 12 Protection = 40 dimensions
-```
-
-TEAM uses exact weak Pareto non-dominance:
-
-```text
-Elevation  → UP
-Protection → DOWN
-```
-
-TEAM is elimination, not ranking. It does not import MISSION semantics merely to reduce its universe.
-
-## 4.4 COMPOSITION
-
-> **Where does capital sit within a collective?**
-
-A Composition is **Team + complete weights**.
-
-Canonical positive-weight grid:
-
-```text
-singleton: 100%
-pair:       19 allocations at 5% increments
-trio:      171 allocations at 5% increments
-```
-
-Composition fingerprints are durable reusable evidence containing identity, weights and behavioural evidence including NAV, Elevation and Protection. Expensive evidence is persisted immediately and consumed downstream rather than silently recomputed.
-
-The Completion Index is a deliberately narrow Composition checkpoint mechanism, not a generic artifact store.
-
-## 4.5 MISSION
-
-> **Can this Composition serve this Purpose?**
-
-MISSION is the first stage where Purpose semantics enter the analytical contract.
-
-Supported analytical horizons are:
-
-```text
-3Y / 5Y / 7Y / 10Y
-```
-
-For a finite Purpose horizon, the longest supported analytical horizon not exceeding that horizon is selected. Examples:
-
-```text
-4Y → 3Y    6Y → 5Y    8Y → 7Y
-9Y → 7Y   12Y → 10Y  13Y → 10Y
-```
-
-For an open Purpose, the analytical horizon is locked to 7Y. It is not a separate Purpose input.
-
-The logical sequence is:
-
-```text
-Global Composition frontier
-        ↓
-Achievability, when a finite target exists
-        ↓
-Protection-only frontier
-        ↓
-MISSION survivors
-        ↓
-Trajectory observation
-```
-
-Trajectory is descriptive and does not eliminate a MISSION survivor. Insufficient trajectory history is an explicit insufficient-evidence result, not a silent rejection.
-
-## 4.6 FINAL
-
-> **Among already-qualified MISSION Compositions, which is the strongest practical compromise?**
-
-FINAL is production ordering, not another admission stage.
-
-For selected horizon H:
-
-```text
-7 Elevation(H) + 12 native Protection
-```
-
-Zero-variance spokes are removed deterministically. Retained spokes are equally weighted and converted to population-relative desirability coordinates in `[0,1]`, with higher always better. The Utopia Point is the best observed value on each retained spoke.
-
-```text
-d(i,j) = 1 - x(i,j)
-L2(i) = sqrt(sum(d(i,j)^2))
-```
-
-The smallest unweighted L2 distance is the production winner. L-infinity remains a worst-spoke diagnostic and participates in a joint `(L2, L∞)` frontier; there is no arbitrary L-infinity kill threshold.
-
-FINAL records:
-
-- Lp winner sweep from 1.00 to 10.00 in 0.25 increments;
-- leave-one-spoke sensitivity; and
-- 5,000 deterministic population bootstrap resamples by default.
-
-Robustness evidence describes stability; it does not override the primary winner.
-
-The production contract is versioned. Changes to the decision rule, spoke surface, percentile semantics, primary norm, weighting, L-infinity treatment, bootstrap semantics, p sweep, tie-breaking, or winner meaning require deliberate release/version changes with tests and documentation.
-
-## 4.7 TARGET formation
-
-TARGET is not a new optimization stage and is not produced by LFS-Main before human Purpose Staging.
-
-The authoritative annual sequence is:
-
-```text
-FINAL
-  ↓
-Purpose Staging
-  ↓
-Historical Snapshot
-  ↓
-TARGET
-```
-
-TARGET is the fund-level formation implied by the **committed** Purpose state and selected FINAL Composition decisions:
-
-```text
-authoritative committed Purpose state
-        ↓
-selected FINAL Composition per Purpose
-        ↓
-Composition fund weights
-        ↓
-fund-level TARGET architecture
-```
-
-The LFS → LTS Formation Intent contract preserves the Purpose-level mapping even when multiple Purposes select the same Composition:
-
-```text
-Purpose A → Composition A
-Purpose B → Composition A
-Purpose C → Composition A
-Purpose D → Composition A
-Purpose E → Composition A
-Purpose F → Composition B
-```
-
-LFS does not assign Investor, Folio, Position identity, tax treatment, or transition actions.
-
----
-
-# 5. LTS — Lakshya Transition System
-
-## 5.1 Native question
-
-> **Given what LPS tells us actually exists, and what LFS says we should have, how can we move from one to the other?**
-
-LTS receives two intentionally different contracts:
-
-```text
-LPS → Transition Evidence
-LFS → Formation Intent
-```
-
-Its work is constrained transition analysis:
-
-```text
-factual Positions
-      +
-formation intent
-      ↓
-match / retain / change / sequence
-      ↓
-transition simulation
-      ↓
-Transition Proposal
-```
-
-LTS is not another portfolio optimizer.
-
-## 5.2 Formation Intent — LFS → LTS
-
-The LFS output is intentionally semantic:
-
-```text
-Purpose → (committed TARGET capital, selected Composition)
-```
-
-It preserves Purpose identity even when multiple Purposes select the same Composition. LFS publishes reviewed allocation and exact reconciled TARGET amounts in `data/lfs/reviewed_capital.json`, bound to the committed working revision, as-of, factual Position file, intent file and FINAL summary. LTS validates that contract before allocating; the sum of TARGET capital equals economic CURRENT plus explicitly committed additional capital. LTS preserves physical supply and creates a separate amount-based prospective investment plan for new money, using the same formation gaps after retained holdings and 50:50 Investor funding. The plan does not establish units or factual folios. LTS also projects the committed monthly_plan onto the frozen FINAL weights, independent of temporary cascade adjustments, using the same prospective destination policy and equal Investor funding. This recurring plan is separate from immediate TARGET capital and establishes neither actual units nor SIP mandates. CURRENT attribution is never changed by publishing intent. `purpose.csv` remains intent-only and the existing FINAL summary remains the selection authority. The explicit legacy replay path is described in the HowTo.
-
-It does **not** contain Position IDs, Investor/Folio assignments, tax treatment, or transaction instructions.
-
-## 5.3 Transition Proposal — LTS → Human / Staging
-
-LTS produces:
-
-> **a proposed transformation of Positions and Purpose-attributions.**
-
-More fully:
-
-> **LTS produces a proposed transformation of Positions and Purpose-attributions, suitable for human review, execution, and subsequent promotion into the LPS mapping after the resulting Positions are observed.**
-
-One or more candidate simulations may coexist. A proposal is non-authoritative and must not mutate LPS factual Positions or accepted attribution.
-
-A proposed Position can temporarily use:
-
-```text
-Investor + existing Folio + ISIN
-```
-
-or:
-
-```text
-Investor + NEW-FOLIO-001 + ISIN
-```
-
-where `NEW-FOLIO-001` is a simulation-local placeholder and never a real-world folio identity. A proposal-local Position ID may also distinguish separate intended allocations before a real folio exists.
-
-The design does not introduce a generic `Action` abstraction merely for implementation convenience. A new domain concept must earn its existence through demonstrated need.
-
-## 5.4 Transition constraints
-
-Where genuinely evidenced by source material, LTS may reason about:
-
-- ELSS lock-in;
-- acquisition-date tax consequences;
-- STCG/LTCG implications;
-- exit loads;
-- transaction costs;
-- liquidity;
-- minimum transaction constraints;
-- SIP/STP/SWP sequencing; and
-- retain/exit/stage/switch/redeem/invest alternatives.
-
-Transactions already retained by LPS are the evidence from which acquisition chronology may be derived. If a source gap prevents a conclusion, the fact remains unknown.
-
-## 5.5 Human execution boundary
-
-LTS proposes. The human executes.
-
-LTS must not:
-
-- reopen FUND admission;
-- redefine TEAM formation;
-- alter Composition weights because of existing holdings;
-- rerun MISSION merely because transition is inconvenient;
-- replace a FINAL winner with a newly optimized fund;
-- encode hidden Purpose priorities;
-- invent tax/cost/transaction facts; or
-- execute transactions automatically.
-
----
-
-# 6. Reconciliation and Promotion
-
-After a selected LTS proposal is effected by the human, new authoritative source evidence is imported into LPS.
-
-LPS reconstructs the resulting factual Positions from that evidence.
-
-The reconciliation workflow then:
-
-1. detects factual changes and candidate matches to the staged proposal;
-2. identifies newly observed Positions, including real folios corresponding to proposal-local NEW markers;
-3. presents proposed Purpose attribution to the reviewer; and
-4. records the reviewer's accepted Purpose attribution in LPS.
-
-The governing rule is:
-
-> **LTS proposes. External evidence establishes Positions. Human acceptance establishes Purpose attribution. LPS records the resulting factual state.**
-
-This asymmetry is intentional:
-
-```text
-Position proposal
-    ↓
-human execution
-    ↓
-external evidence
-    ↓
-LPS establishes resulting Position
-```
-
-and:
-
-```text
-Purpose-attribution proposal
-    ↓
-human acceptance
-    ↓
-promotion
-    ↓
-LPS accepted Purpose attribution
-```
-
-Promotion does not manufacture a Position. It reconciles a proposal against subsequently observed evidence.
-
----
-
-# 7. Post-FINAL review and annual persistence
-
-The post-FINAL boundary is deliberately human-controlled and non-optimizing.
-
-```text
-FINAL
-  ↓
-PURPOSE STAGING
-  ↓
-HISTORICAL SNAPSHOT
-```
-
-## 7.1 Purpose Staging
-
-Purpose Staging is a deliberately small human-in-the-loop reconciliation workspace. It does not alter FUND, TEAM, COMPOSITION, MISSION, FINAL, or selected FINAL Composition.
-
-The human controls the meaningful staging levers: `value`, `monthly_plan`, `capital_acquire_pct`, and `sip_acquire_pct`. A finite `due` remains fixed context; an open due uses the fixed 7Y analytical horizon. `analytical_horizon_years` is therefore not a human Purpose field.
-
-The accounting contract is:
-
-```text
-Purpose reduction → common pool
-pool acquisition  → another Purpose
-```
-
-Acquisition percentages use the same pool base at the start of the acquisition phase for that turn; they are not applied sequentially to a shrinking pool.
-
-The reviewer cannot silently create capital or SIP by increasing a capital value or monthly plan. Changes to desired or due are upstream Purpose-input changes, not staging levers, and do not manufacture cash release.
-
-The authoritative `data/lfs/purpose.csv` remains unchanged until explicit COMMIT. COMMIT requires reviewer satisfaction and both pools equal to zero; the authoritative file is backed up before promotion.
-
-## 7.2 Historical Snapshot
-
-Historical Snapshot is a human-controlled Git persistence boundary. It is memory, not a transaction ledger.
-
-The durable record includes appropriate reviewed material under:
-
-```text
-data/lps/
-data/lfs/
-data/lts/
-data/nav/
-```
-
-Generated runtime output and forensic logs remain disposable/Git-ignored where configured.
-
----
-
-# 8. Shared event vocabulary
-
-Lakshya uses a shared factual event vocabulary across observation and transition planning. LPS records events that actually appear in authoritative evidence; LTS may reason about planned events until they become observed evidence.
-
-```text
-Purchase
-Systematic Investment
-Redemption
-Switch In
-Switch Out
-Systematic Investment Rejection
-STP-related
-SWP-related
-Stamp Duty
-STT Paid
-```
-
-This gives observation and planning a common language without requiring LPS to know future events or LTS to own source parsing.
-
----
-
-# 9. Production invariants
-
-1. **LPS observes. LFS forms. LTS transitions.**
-2. Observed is not inferred.
-3. Unknown is not zero.
-4. A Purpose horizon is not a demand for equivalent lived Fund history.
-5. A calculation does not automatically become a downstream input.
-6. Persisted evidence is reused rather than silently recomputed.
-7. A higher stage consumes only information whose semantic need it has earned.
-8. Experimental exploration may discover a rule; production codifies the rule explicitly.
-9. A production rule changes only through deliberate versioned release.
-10. Rich evidence may be compressed for a higher-order boundary, but compression must not erase meaning.
-11. A later-stage failure does not invalidate valid upstream evidence.
-12. Family-level observation does not retroactively change an upstream winner.
-13. Human Purpose priority is expressed through review inputs, not hidden system ranking.
-14. Historical persistence records reviewed state; it is not an automatic transaction ledger.
-15. Economic state is source-derived and must never be inferred from analytical outputs.
-16. Transition planning must not become a second portfolio optimizer.
-17. A proposed Position is not an established Position.
-18. A proposal-local NEW folio marker is never a factual folio.
-19. External evidence establishes Position facts.
-20. Human acceptance establishes Purpose attribution.
-21. Fund Fingerprints belong entirely inside LFS.
-22. Domain concepts are not invented for implementation convenience.
-
-Preferred lifecycle:
-
-```text
-compute → persist → validate → consume
-```
-
----
-
-# 10. What the architecture deliberately rejects
-
-Without an earned domain need, Lakshya does not introduce:
-
-- Portfolio as a separate dimension;
-- a wrapper around Positions representing a second state model;
-- a second Transaction concept;
-- Fund Fingerprints outside LFS;
-- automatic Purpose inference or trimming;
-- hidden Purpose priority rankings;
-- transition-time re-optimization of formation;
-- fabricated folio identities;
-- invented tax/cost facts;
-- automatic transaction execution; or
-- a generic Action abstraction merely because transition code needs verbs.
-
-This is deliberate conservatism, not missing functionality.
-
----
-
-# 11. Parking / deliberately deferred questions
-
-The architecture deliberately parks the following until evidence earns them:
-
-- formal LPS contract versioning beyond the current release discipline;
-- Fund metadata minimization after LTS dependency archaeology;
-- benchmark evidence as an analytical lens;
-- legacy Fund evidence/ratio/downside machinery not yet proven necessary;
-- broader Fund scheme attributes in LPS;
-- NAV source/evidence evolution beyond the established architecture;
-- unusual transaction/identity edge cases;
-- richer Purpose mapping;
-- Purpose residual/over-target automation;
-- unmapped-Position automation;
-- a formal Z-trigger framework for rare exceptions;
-- broader LPS reference-data expansion;
-- Purpose-specific external views until a consumer earns one.
-
-Family Architecture Validation is not a pipeline stage. Purpose Staging is `python/lfs/purpose_staging/`, started with `python -m lfs.review_runner`. Production runs MISSION, then FINAL. Purpose Staging is the separate human review after that, and LTS reads the committed result.
-
-Parking means deliberately refusing to make architecture pay for a need before evidence demonstrates it.
-
----
-
-# 12. Engineering consequence
-
-The contracts are the primary architectural fulcrum.
-
-When a new requirement appears, the first question is:
-
-> **Which bounded context genuinely owns this knowledge, and which contract earns the need for it?**
-
-The second question is:
-
-> **Is this a fact, an analytical intermediate, an intent, a proposal, or an accepted promoted fact?**
-
-Implementation must express the domain model rather than silently redefine it.
-
-The complete domain map, contract definitions, ubiquitous language, and invariants are maintained in `docs/Lakshya_Domain_Model.md`.
-
----
-
-# Appendix — Current Implementation Status and Transition Boundary
-
-**Status date:** 2026-10-01  
-**Release:** Production v1.0.0, valuation as-of 2026-09-30. See `docs/Lakshya_Current_Status.md`.  
-**Purpose of this appendix:** Enrich the established architecture with the current implementation evidence without replacing or weakening any previously documented contract.
-
-The established architecture remains authoritative. This appendix records the current implementation evidence. It does not redefine the domain model, introduce a second optimizer, or convert a review artifact into execution authority.
-
-## Current boundary
-
-Lakshya continues to separate three responsibilities:
-
-```text
-LPS — factual Economic CURRENT
-LFS — reviewed formation intent and TARGET inputs
-LTS — constrained CURRENT → TARGET analysis
-```
-
-The transition foundation currently works from source-derived transaction and position evidence, explicit Purpose attribution, and reviewed formation intent. The human review and external-execution boundary remains intact.
-
-## Implemented transition foundation
-
-The current implementation includes:
-
-- a source-derived Position and acquisition-lot bridge;
-- availability and lock-in classification;
-- explicit Position → Purpose transition mapping;
-- reconciliation reporting at lot, Position, Purpose, and transition levels;
-- explicit locked-holding representation;
-- selected-fund evidence; and
-- slice materialization written by the LTS runner into `data/lts/materialized_transition_slices.csv`.
-
-## Validated evidence
-
-The current validation evidence, from the 2026-09-30 valuation, includes:
-
-- **696 lots** and **34** active slices (53 position rows);
-- **604 available** lots and **92 locked** lots, all ELSS and all `RETAIN`;
-- no negative lot balances in the validated result;
-- position market value **₹14,790,485.6443662**, matching the materialized slices on units and market value;
-- **68** slices and **49** pending orders in `MAN-2026-09-30-01`, agreeing with the execution playbook; and
-- `pytest python/tests/` passed 408 tests.
-
-The artifacts are a human review plan, not permission to execute transactions.
-
-## Design invariants retained
-
-The implementation must continue to preserve the following:
-
-1. Position identity is `Investor + Folio + ISIN + Slice`. The physical holding remains `Investor + Folio + ISIN`.
-2. Ownership and Purpose attribution remain explicit.
-3. `transaction_through_date` and `valuation_as_of_date` remain separate.
-4. Source facts and analytical interpretation remain distinguishable.
-5. Locked holdings are explicit and are not silently treated as available.
-6. Unknown facts remain unknown.
-7. Materialization is a review artifact, not execution permission.
-8. LTS is constrained transition analysis, not a second portfolio optimizer.
-9. Source anomalies are classified rather than silently deduplicated or discarded.
-
-## Closed gaps
-
-The 2026-09-26 clean run, with LPS, LFS, and LTS sharing as-of **2026-09-06**, closed the previously open implementation gaps. The figures in this list are that close. The live book is the 2026-09-30 valuation above.
-
-1. Materialization is wired into `python -m lts.runner`. The runner writes `data/lts/materialized_transition_slices.csv` together with the mappings, purpose reports, availability files, and `manifest.json`.
-2. Every FINAL-selected fund is funded at its Composition weight. `RETAIN` is the same-Purpose, same-ISIN overlap. A selected fund that the Purpose does not already hold is an `INVEST`, not a missing retain.
-3. Position market value, the LFS position snapshot, availability, purpose reports, mappings, slices, and the manifest agree at **₹15,233,131.3171967**. The earlier ₹27,420.24 gap was a NAV-date split: positions had been priced at the 8 Sep print while availability used the 6 Sep as-of print (4 Sep). One shared as-of removes it.
-4. The same-day Parag Parikh rows on folio `11002746` / `INF879O01027` are two real purchases. Their running balances step up by the purchased units, and the bank debits match. They are not copies to delete. A repeated zero-unit IFSC note does not change units. Same date, amount, and description are not enough to call two rows duplicates when the running balance differs. Do not silently drop rows.
-5. The clean run reproduced the artifact set: 34 active positions, 696 lots (602 available, 94 locked), 46 mappings, 46 slices, and six balanced Purpose reports.
-
-LTS artifacts remain a human review plan. They do not execute transactions and they do not mutate LPS.
-
-
-## Architectural interpretation of the current implementation
-
-The current implementation should be read as an incremental realization of the existing contracts:
-
-- LPS remains the factual source of Positions, Transactions, valuation observations, and accepted Purpose attribution.
-- LFS remains responsible for reviewed formation intent and TARGET inputs.
-- LTS consumes those projections to classify and analyse feasible transitions.
-- Materialized slices and reconciliation reports are evidence artifacts within the transition workflow.
-- No diagnostic discrepancy is to be hidden by changing an upstream domain contract.
-
-Those closed gaps do not justify moving tax assumptions, source interpretation, or transaction execution into LPS, LFS, or LTS without an explicitly earned contract.
-
-### Explicit retained attribution acceptance
-
-A human-approved, source-bound LTS proposal may establish revised Purpose-bearing Slices for fully retained physical holdings through LPS. The physical identity, units, NAV, market value and historical Transactions are conserved. No transaction is inferred. Pending physical redemptions defer promotion of the affected holding. A durable private before/after record provides acceptance provenance and retry safety; ordinary observation must later preserve this accepted state.
-
-### Routine observation after accepted attribution
-
-CAS evidence establishes physical holding totals, never virtual Purpose associations. Full-history import preserves unchanged accepted shared Slices using unit-bearing transaction evidence; an ambiguous change stops before factual file replacement. A new observed holding remains unassigned until human acceptance. Complete liquidation zeroes the accepted slices. The capital projection preserves the latest accepted multi-Slice allocation. Changed shared holdings require reconciliation; historical Purpose attribution is not a requirement.
-
-### Purpose-capital projection for annual review
-
-LPS validates the latest accepted Position book against current transaction totals and valuation at T, then aggregates existing market value by Purpose. LFS consumes the capital projection in memory and records its exact amounts and source provenance in the existing manifest. MISSION and trajectory preparation use a shared deterministic input digest; no separate Position or Purpose-capital CSV is needed. The analytical date determines NAV statistics and Purpose horizon; it is not an attribution-effective date. No historical unit reconstruction or attribution replay. LTS receives the full current Position book directly from LPS and formation intent directly from LFS.
-
-### Evidence-backed physical settlement
-
-Each LTS order is one economic intention with 0..many redemption Transactions and 0..many purchase Transactions, linked by the same order_id in the playbook, manifest and human mapping. CAS establishes units; no redemption units are credited to a different Fund. A single unambiguous source order can accumulate partial redemptions; multiple competing source orders require explicit linkage except for a single full-group redemption. Actual purchase tranches may interleave with redemptions. The human mapping links actual purchase evidence to the existing target Purpose, without repeating intention. PENDING, PARTIAL, FULFILLED and explicit SETTLED/CLOSE states separate physical progress from human completion. Report cumulative recorded amounts and differences; do not infer net cash or deductions. Human acceptance/promotion of resulting attributed Slices remains separate. Evidence is revalidated on replay, and physical units are never mutated by reconciliation.
-
-### Observed attribution acceptance
-
-After CAS establishes physical units and settlement validates order lineage, LPS may accept the intended Purpose automatically for a fully explained unassigned dedicated holding. It never overwrites accepted attribution from an old order. Shared-holding ambiguity during CAS import and mixed/unassigned/residual observations use a human full-holding allocation bound to exact unit-bearing evidence and previous attribution. Validation conserves physical units and current value; the review is local, and accepted before/after books are privately archived for the post-observation path. Purpose closure remains a human decision; physical consumption is observed, surviving capital is explicitly reallocated, and old history is preserved.
-
-### Purchase constraint preflight
-
-Scheme/plan purchase rules are dated, source-reviewed LPS metadata keyed by ISIN and transaction kind. LTS consumes those facts to check prospective lump sums, SIP installments and estimated reinvestment proceeds; the rule hash and per-line checks live in the existing LTS manifest. Unknown or invalid constraints produce review alerts, not implicit approval. Actual execution-day checks use the real amount and applicable initial/additional/SIP context. No change to selected Compositions, economic budgets, proposed units or factual Positions. Amount alternatives and residuals are advisory, with any redistribution remaining human-controlled.
+Documentation approach: [C4 model](https://c4model.com/) by Simon Brown (context, containers, selective component views and dynamic collaboration). Mermaid keeps the diagrams versioned alongside the code without a separate modelling service. A Level 4 class/code inventory is omitted intentionally; the linked source modules and tests are the maintainable detail. Release history and superseded engineering proposals remain in Git, not in this live architecture.
