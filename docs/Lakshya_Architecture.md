@@ -332,7 +332,7 @@ sequenceDiagram
     F-->>H: Published FINAL per Purpose
     H->>V: Initialize against current whole-family FINAL
     loop Human-controlled funding turns
-        H->>V: Release/acquire capital and SIP; optional new money
+        H->>V: Release/acquire capital and SIP, optionally add money
         V-->>H: Allocation, pools and Achievability comparison
     end
     H->>V: Explicit commit with both pools zero
