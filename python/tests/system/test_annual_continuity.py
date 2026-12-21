@@ -11,6 +11,7 @@ from collections import defaultdict
 import shutil
 
 import pandas as pd
+import pytest
 
 from core.hashing import sha256_file
 from lps.nav_evidence import NavEvidenceStore
@@ -34,7 +35,9 @@ def archive_file(path, directory):
     shutil.copy2(path, directory / path.name)
 
 
-def test_two_annual_cycles_and_explicit_purpose_closure(tmp_path):
+@pytest.mark.parametrize("discard_output", [False, True],
+                         ids=["preserve_previous_workspace", "discard_previous_workspace"])
+def test_two_annual_cycles_and_explicit_purpose_closure(tmp_path, discard_output):
     root = tmp_path / "two_years"
     seed(root)
     data = root / "data"
@@ -90,6 +93,26 @@ def test_two_annual_cycles_and_explicit_purpose_closure(tmp_path):
     shutil.copytree(lts, archive / "lts")
     original_review = root / "output" / "purpose_staging" / AS_OF
     original_review_hash = sha256_file(original_review / "staging_state.json")
+    durable = {p.relative_to(data): sha256_file(p) for p in data.rglob("*") if p.is_file()}
+    if discard_output:
+        # Normal operating convention: discard the ENTIRE completed
+        # workspace, including hidden runtime markers, before the next
+        # annual CAS observation. No copying it elsewhere, no selective
+        # preservation of checkpoints, and no restore from the archive.
+        shutil.rmtree(root / "output")
+        assert not (root / "output").exists()
+        assert not (archive / "output").exists()
+        assert {p.relative_to(data): sha256_file(p) for p in data.rglob("*") if p.is_file()} == durable
+        assert {k: D(v) for k, v in payload(lfs / "reviewed_capital.json")["target_capital"].items()} == {
+            "Education": D(10000), "Retirement": D(10000)}
+        assert {r["as_of"] for r in rows(summary)} == {AS_OF}
+        assert (lts / "tax_preflight_report.txt").read_bytes() == old_plan["tax_preflight_report.txt"]
+        assert transition.read_bytes() == old_orders
+    # The next observation starts from the persisted Transaction history,
+    # not from the earlier test's in-memory working copy.
+    history = defaultdict(list)
+    for event in book(root)[1]:
+        history[event.investor].append(event)
     # A year passes: extend historical observations, rather than replacing
     # old source rows. Current applicable X NAV rises from 100 to 120.
     for isin, final in (("X", 120), ("Y", 103)):
@@ -110,7 +133,18 @@ def test_two_annual_cycles_and_explicit_purpose_closure(tmp_path):
     assert exact_purpose_capital_from_positions(positions) == {
         "Education": D(4800), "Retirement": D(12000)}
     assert transition.read_bytes() == old_orders
-    assert sha256_file(original_review / "staging_state.json") == original_review_hash
+    if discard_output:
+        assert not (root / "output").exists()
+        assert not (archive / "output").exists()
+        # LPS observation/reconciliation has not invalidated or changed the
+        # previous year's published decision or the reserved tax estimate.
+        for name in ("purpose_summaries.csv", "reviewed_capital.json"):
+            assert (lfs / name).read_bytes() == (archive / name).read_bytes()
+        assert (lts / "tax_preflight_report.txt").read_bytes() == old_plan["tax_preflight_report.txt"]
+        assert all(sha256_file(data / p) == digest for p, digest in durable.items()
+                   if p.parts[:2] == ("lps", "attribution_acceptances"))
+    else:
+        assert sha256_file(original_review / "staging_state.json") == original_review_hash
     cli(root, "lfs.review_runner", "init", "--as-of", YEAR2, error="publication missing or stale")
     # The human confirms the original goal is complete (no future target),
     # while residual wealth and the existing monthly budget still remain
@@ -120,11 +154,12 @@ def test_two_annual_cycles_and_explicit_purpose_closure(tmp_path):
         if row["name"] == "Education":
             row["desired"] = "0"
     write_rows(intent, INTENT, active)
-    form_second(root, error="Analytical inputs changed")
-    # Preserve prior derived evidence and review snapshots privately.
-    shutil.move(root / "output", archive / "output")
-    # Retain the old review workspace in its dated archive, not as the new
-    # current review. Premature closure must fail on the active residual.
+    if not discard_output:
+        # The alternative recovery scenario retains the explicit
+        # changed-input workspace rejection check.
+        form_second(root, error="Analytical inputs changed")
+        shutil.move(root / "output", archive / "output")
+    # Premature closure must fail on the active residual in either case.
     write_rows(intent, INTENT, [r for r in active if r["name"] != "Education"])
     form_second(root, error="undeclared Purposes")
     write_rows(intent, INTENT, active)
@@ -132,7 +167,11 @@ def test_two_annual_cycles_and_explicit_purpose_closure(tmp_path):
     assert {r["as_of"] for r in rows(summary)} == {YEAR2}
     assert {r["purpose"] for r in rows(summary)} == {"Education", "Retirement"}
     assert all(r["primary_winner"] in ("X|X=1.0", "X|X=1.0000") for r in rows(summary))
-    assert sha256_file(archive / "output" / "purpose_staging" / AS_OF / "staging_state.json") == original_review_hash
+    if discard_output:
+        assert not (archive / "output").exists()
+        assert not original_review.exists()
+    else:
+        assert sha256_file(archive / "output" / "purpose_staging" / AS_OF / "staging_state.json") == original_review_hash
     cli(root, "lts.runner", "--as-of", YEAR2, error="Reviewed capital as-of differs")
     cli(root, "lfs.review_runner", "init", "--as-of", YEAR2)
     review = root / "output" / "purpose_staging" / YEAR2
@@ -187,6 +226,7 @@ def test_two_annual_cycles_and_explicit_purpose_closure(tmp_path):
     assert set(publication["final_checkpoint_sha256"]) == {"Retirement"}
     assert {r["purpose"] for r in rows(archive / summary.name)} == {"Education", "Retirement"}
     assert (archive / transition.name).read_bytes() == old_orders
+    assert (archive / "lts" / "tax_preflight_report.txt").read_bytes() == old_plan["tax_preflight_report.txt"]
     assert ledger.read_bytes() == before[1]
     # Prior committed review is stale after deliberate closure; a new
     # transition may not reuse it until another authorized review.

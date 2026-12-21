@@ -142,3 +142,30 @@ of Compositions. No production dependency on psutil or benchmark code.
 
 See [annual operational checklist](../Lakshya_Annual_Runbook.md).
 Optimize only after a real measured bottleneck warrants the work.
+
+
+## Completed-workspace disposability (SYS-24)
+
+The operational cleanup boundary is before the first CAS import of a
+fresh annual sequence, not before each runner. The same transient
+workspace remains available throughout LPS, LFS, Purpose Staging and LTS,
+including any same-input recovery or unfinished review.
+
+The annual continuity test now runs twice: the previous archival/recovery
+case still tests rejection of changed analytical inputs, and the normal
+clean-start case deletes the whole completed `output/` tree, including
+hidden runtime files, before the next year's CAS observation. No previous
+output is copied or restored in the clean-start case. It verifies that all
+durable file hashes survive cleanup; the previous committed funding,
+FINAL summary, tax estimate, order lineage and accepted attribution
+remain available, and the second annual cycle and explicit closure
+complete from persisted factual history. Prior durable annual outcomes
+are privately archived before replacement, not regenerated from output.
+
+Run `python -m pytest -q python/tests/system/test_annual_continuity.py`.
+This is a test of operational disposability, not a claim that every
+historically useful analytical or human-review metric is already included
+in the durable record. The selected Achievability fields and separation
+of runtime versus publication manifests are separate design decisions.
+The existing tax preflight report remains durable for financial planning.
+No production files, artifact contracts or real portfolio data change.
