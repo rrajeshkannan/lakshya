@@ -48,44 +48,38 @@ Lakshya runs on the family's computer as five Python command-line applications. 
 The applications below are arranged **left to right in the normal annual run order**. Later observations and corrections return to LPS as needed.
 
 ```mermaid
-flowchart TB
-    H["Family operator<br/>[Person]"]
-    S["CAS provider<br/>[External system]"]
-    N["mfapi.in<br/>[External system]"]
+flowchart LR
+    H["Family<br/>operator"]
     subgraph L["Lakshya [Software system]"]
-        direction TB
-        Q[("Source CAS<br/>[PDF files]<br/>input/")]
-        subgraph R["Annual application sequence [Python CLI]"]
+        direction LR
+        Q[("CAS PDFs<br/>input/")]
+        subgraph R["Annual sequence [Python CLI]"]
             direction LR
             I["LPS<br/>CAS import"]
             O["LPS<br/>Observation"]
             A["LFS<br/>Formation"]
-            V["LFS<br/>Purpose Staging"]
+            V["LFS<br/>Purpose<br/>Staging"]
             X["LTS<br/>Transition"]
             I -.-> O -.-> A -.-> V -.-> X
         end
-        D[("Durable records<br/>[CSV, JSON, TXT]<br/>data/")]
-        W[("Working files<br/>[CSV, JSON, logs]<br/>output/")]
-        Q -->|Source statements| R
-        R <-->|Read and update| D
-        R <-->|Read and update| W
+        D[("Durable<br/>data/")]
+        W[("Working<br/>output/")]
+        Q --> R
+        R <--> D
+        R <--> W
     end
-    S -->|PDF via operator| Q
-    H -->|Separate shell commands and approvals| R
-    N -->|HTTPS: NAV JSON| R
+    H --> R
     classDef cli fill:#1168bd,stroke:#0b4f91,color:#fff
     classDef store fill:#dbeafe,stroke:#1d4ed8,color:#172554
     classDef person fill:#08427b,stroke:#052e56,color:#fff
-    classDef external fill:#e2e8f0,stroke:#64748b,color:#172554
     class I,O,A,V,X cli
     class Q,D,W store
     class H person
-    class S,N external
     style L fill:#f8fafc,stroke:#64748b,color:#172554
     style R fill:#f1f5f9,stroke:#94a3b8,color:#172554
 ```
 
-**Key:** blue boxes = applications; cylinders = file stores; dashed arrows = order of human-invoked runs, not direct application calls. Solid arrows show the shared filesystem and external relationships; the exact inputs and outputs of each application are listed below. The shared `core` Python library supplies common utilities within each application.
+**Key:** blue boxes = applications; cylinders = file stores; dashed arrows = order of human-invoked runs, not direct application calls. Solid arrows show the operator's control of the applications and their shared file dependencies. External CAS and NAV providers are shown in the system context; the table below identifies exactly which application uses each source and store. The shared `core` Python library supplies common utilities within each application.
 
 | Application | What it reads | What it produces |
 |---|---|---|
@@ -221,7 +215,7 @@ flowchart TB
 
 After import, the family needs to know both **how much the holdings are worth at T** and **whether transactions from any earlier transition plan have actually occurred**. These are separate tasks.
 
-**Valuation:** the date through which transactions were observed and the date used to value holdings are distinct. NAV is sparse, observed only; choose the latest actual print on or before T, without interpolation or fabricated holidays. Market value = units × NAV. A review at T validates persisted values, exact physical units against Transactions and no later unit-bearing events. LPS fetches NAV for active holdings; additional admitted fund history must be obtained separately through the same LPS helper. A source correction invalidates affected analytical evidence.
+**Valuation:** the date through which transactions were observed and the date used to value holdings are distinct. If T is a holiday or there is no NAV for that day, use the most recent published NAV on or before T. Never invent or interpolate a price. Market value = units × NAV. A review at T checks that saved values agree with the NAV and unit balances, and that no subsequent unit-changing transaction makes the book unsuitable for that date. LPS fetches NAV for active holdings; additional admitted fund history must be obtained separately through the same LPS helper. A source correction invalidates affected analytical evidence.
 
 **Capital by Purpose:** LFS does not need individual folios or Slices to decide on a fund mix. The read-only `lps/purpose_capital.py` helper validates CURRENT at T and sums the value of accepted Positions for each declared Purpose, including zero for unfunded Purposes. It rejects active allocations to undeclared Purposes and invalid valuations. It uses the latest accepted Purpose allocation, not a reconstruction of how the family labelled holdings in earlier years. The result is computed in memory rather than stored as a second factual book.
 
@@ -322,7 +316,7 @@ Both pools conserve resources separately:
 
 A new-money amount entered on a subsequent turn replaces the earlier cumulative commitment; it is not automatically added a second time. Acquisitions in a turn share the available pool once. Rounding to paise is deterministic and retains the total. After every turn, Achievability is recalculated against the revised capital and SIP, using the same FINAL. Completed turns remain in the current working history; changes of mind are handled through another release/acquisition turn.
 
-Only when the family approves the allocation and both pools are empty can it COMMIT the funding decision. Until then, the review is working state, not an instruction to LTS. `reviewed_capital.json` preserves exact TARGET amounts with the LPS valuation residual policy, source hashes, revision, commitment totals and `COMMITTED` status. A PREPARING or stale publication cannot authorize LTS. No-op review preserves exact observed amounts, and a fully released Purpose has zero capital. The Purpose CSV remains intent-only. LPS is not mutated.
+Only when the family approves the allocation and both pools are empty can it COMMIT the funding decision. Until then, the review is working state, not an instruction to LTS. `reviewed_capital.json` preserves exact TARGET amounts with the LPS valuation residual policy, source hashes, revision, commitment totals and `COMMITTED` status. A PREPARING or stale publication cannot authorize LTS. A review with no changes preserves the exact observed capital; a fully released Purpose has zero committed capital. The Purpose CSV holds goal details, while reviewed capital stores the approved funding. The actual LPS book remains unchanged.
 
 ### 3.5 Transition container (LTS)
 
@@ -358,9 +352,9 @@ LTS turns the family's funding decisions into a practical transition from CURREN
 
 For planning, all existing holdings are considered as a common family pool (even if previously assigned to other Purposes). Existing chosen holdings and restricted lots are retained first. LTS can propose assigning a Slice to another Purpose without selling the physical units. The retain-and-cascade process absorbs necessary retained surplus or restrictions by adjusting the **immediate** funded allocation while preserving each committed Purpose budget, recording the reasons for differences from FINAL. Remaining gaps are funded through proposed redemption proceeds and additional capital in proportion to those gaps. Actual units/value are conserved; expected additional money is not treated as units already held.
 
-**Which units can be sold?** LTS derives purchase lots from actual transactions within each physical holding. FIFO (first in, first out) means its oldest available units are considered sold first. The implemented lot model restricts ELSS before the third acquisition anniversary and non-ELSS equity through 365 days (the latter is a family policy, not a statutory prohibition). Do not skip restrictions when the production ledger is missing or inconsistent.
+**Which units can be sold?** LTS derives purchase lots from actual transactions within each physical holding. FIFO (first in, first out) means its oldest available units are considered sold first. The implemented lot model restricts Equity Linked Savings Scheme (ELSS) units before the third acquisition anniversary and non-ELSS equity through 365 days (the latter is a family policy, not a statutory prohibition). Do not skip restrictions when the production ledger is missing or inconsistent.
 
-**Who holds the proposed allocation?** Retained holdings keep their Investor/Folio/ISIN; the existing-money cascade attempts balanced investor exposure without moving retained ownership. Separate new lump sums and monthly commitments follow the family 50:50 investor policy to paise precision; monthly SIP uses the original FINAL weights, independent of immediate cascade adjustments. A new investment reuses a folio only if dedicated to the same Investor/Purpose/ISIN and remains compatible with planned attribution. Otherwise use `NEW_FOLIO_<INVESTOR>_<PURPOSE>_<ISIN_SUFFIX>`. This preserves Purpose-specific acquisition chronology and avoids unnecessary physical trades.
+**Who holds the proposed allocation?** Retained holdings keep their Investor/Folio/ISIN; the existing-money cascade attempts balanced investor exposure without moving retained ownership. Separate new lump sums and monthly commitments follow the family 50:50 investor policy to paise precision; monthly SIP uses the original FINAL weights, independent of immediate cascade adjustments. A new investment reuses a folio only if dedicated to the same Investor/Purpose/ISIN and remains compatible with planned attribution. Otherwise the plan uses a placeholder, `NEW_FOLIO_<INVESTOR>_<PURPOSE>_<ISIN_SUFFIX>`, until an actual folio is observed. This preserves Purpose-specific acquisition chronology and avoids unnecessary physical trades.
 
 **Can the proposed purchases be made, and what tax might arise?** Purchase preflight uses dated human-verified scheme/plan/channel minimums and increments for initial, subsequent and monthly purchases. It reports unknown/infeasible amounts and feasible nearby alternatives without rounding or reallocating the approved plan silently. Recheck actual proceeds and constraints at execution. LTS saves the structured tax estimate durably for the family's tax planning even after working files are cleared. This estimate currently uses fixed FY 2026–27 labels and assumptions; it is neither actual tax liability nor verification of the law for a subsequent year.
 
