@@ -85,7 +85,8 @@ Check `data/lps/transactions.csv` and `data/lps/positions.csv`:
 
 - Both statements passed validation; units and folios agree with the statements.
 - The printed valuation date matches `AS_OF`. Market value is units × the last observed NAV on or before that date.
-- Every active holding has an accepted Purpose allocation. Resolve any `Attribution review` or `Unresolved` message.
+- Every active holding has an accepted Purpose allocation. Resolve `Attribution review` and evidence-linkage issues.
+- Review `Unresolved` messages. Recorded amount differences or unavailable redemption amounts can remain visible after order closure. Preserve the family's review of these discrepancies instead of changing the evidence.
 
 If a shared holding changed or an allocation is missing, use [Resolve attribution](#resolve-attribution).
 Never edit Transactions or Positions directly.
@@ -104,6 +105,12 @@ Check these two human inputs before running Formation:
 |---|---|
 | `data/lps/funds_in_scope.csv` | Include every held fund and any additional family-approved fund. Columns: `isin,asset_class,is_elss`. Asset class is `equity` or `debt`; ELSS is `yes` or `no`. The family's new-entry history policy (8 years) is a human admission decision, not an automatic filter. |
 | `data/lfs/purpose.csv` | Columns: `name,due,desired,monthly_plan`. Use ISO dates (YYYY-MM-DD), target amount and monthly amount in rupees. Use `0` for no monthly funding in a finite-target Purpose (do not leave the monthly field blank). Open-ended Purposes may leave due/desired blank. A new Purpose may have no holdings; a positive dated target needs capital or planned monthly funding. Formation supports analytical horizons of at least 3 years. |
+
+If a finite Purpose is fulfilled but still has capital or monthly SIP, keep it declared.
+Set `desired` to `0` before Formation once the family confirms no remaining target.
+Use `NA` for `due` if its deadline no longer applies; preserve its previous intent privately.
+Keep its monthly commitment until Step 4, then release residual capital and SIP through their pools.
+Remove the Purpose only after the closure checks in Step 8.
 
 If the scope includes unheld funds, ensure their NAV histories are available and current using [NAV coverage for additional funds](#nav-coverage-for-additional-funds). LPS valuation fetches NAV history for active holdings only.
 
@@ -227,6 +234,7 @@ After a successful commit, proceed to Step 6; do not initialize or commit again.
 ## 6. LTS — Prepare the transition
 
 **Before replacing a previous plan:** resolve or explicitly retire its orders.
+Record the reason and any remaining action for retired orders; retirement is not settlement.
 Privately archive the old plan, manifest and mapping.
 Move `data/lps/transition_manifest.json` out of the active folder.
 Reset `data/lps/settlement_mapping.csv` to its header only:
@@ -289,6 +297,7 @@ The authorized account holders execute the approved plan outside Lakshya:
 - Use the actual units to redeem, actual cash proceeds and permitted amounts. Use the intended dedicated folio per investor, Purpose and fund; record the real folio for a new purchase. Resolve exceptions before executing the affected lines.
 - Keep order IDs and actual transaction evidence for both legs. Reinvestment may happen in tranches. Extra lump-sum investments and monthly SIPs are separate from redemption orders; do not add them to the redemption settlement map.
 - Compare the revised recurring plan with existing SIP mandates; establish, change or stop them as needed, not duplicate them.
+- If the committed monthly budget is zero, `monthly_sip_plan.csv` is absent. Confirm the zero total in the manifest and explicitly resolve all existing SIP mandates.
 
 ### Reconcile actuals
 
@@ -303,7 +312,6 @@ Before valuation, link actual CAS evidence to original order IDs in `data/lps/se
 order_id,actual_folio,actual_units,actual_amount,settled_date,leg
 EXAMPLE,FOLIO1,40,20000,2026-10-05,REDEEM
 EXAMPLE,FOLIO2,90,19800,2026-10-06,PURCHASE
-EXAMPLE,,,,,CLOSE
 ```
 
 The example is fictitious. Keep the existing header and use actual order IDs.
@@ -311,9 +319,7 @@ Enter positive units and amounts, and the dates recorded in the CAS.
 Include `REDEEM` rows when automatic linkage is ambiguous.
 Leave the redemption amount blank only if it was not recorded.
 One order may have several rows per leg.
-Add `CLOSE` only after observing all planned redemption units and verifying purchases.
-The family must review all differences before closure.
-Do not add the same actual transaction twice.
+Do not add the same actual transaction twice. Leave unreviewed orders open.
 
 After saving the mapping, run:
 
@@ -331,6 +337,15 @@ Check the printed progress and order status in `data/lps/transition_manifest.jso
 | `SETTLED` | Verified purchases and explicit closure. |
 
 Review discrepancies; recorded redemption minus purchase is not automatically tax, charges or cash.
+Once all planned redemption units are observed and actual purchases verified, the family reviews differences.
+Only then append a closure row for the actual order ID, for example:
+
+```csv
+EXAMPLE,,,,,CLOSE
+```
+
+Rerun the same LPS observation command. Confirm the order is `SETTLED`.
+Keep recorded differences; do not erase or adjust evidence to eliminate a warning.
 LPS establishes actual units only from the CAS.
 It can accept an unassigned new holding when its entire history matches the reviewed purchase lineage.
 Resolve other attribution through [Resolve attribution](#resolve-attribution).
