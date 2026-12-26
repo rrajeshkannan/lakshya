@@ -69,6 +69,9 @@ Do not clear `output/` between steps, review turns, settlement runs or same-inpu
 Import each investor's CAS. Enter the PDF password when prompted.
 Terminal does not display the password as you type it.
 Wait for `PASS` before importing the next statement.
+Non-zero opening units or a closing balance mismatch block import before factual replacement.
+Check the source statement and obtain a corrected full-history CAS if necessary.
+Resolve the discrepancy before retrying; never invent missing Transactions.
 
 ```bash
 python -m lps.cas_import.runner input/Amma_CAS.pdf --investor Amma --as-of "$AS_OF"

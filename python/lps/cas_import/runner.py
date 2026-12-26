@@ -10,10 +10,13 @@ from datetime import date
 from pathlib import Path
 
 from .adapter import adapt_cas
-from .validation import validate_parse_warnings, validate_scheme_unit_balances
+from .validation import (
+    validate_parse_warnings, validate_reconstructed_balances, validate_scheme_unit_balances,
+)
 from .slice_preservation import preserve_investor_slices, SharedAttributionRequired
 from lps.attribution_review import read_allocations, purpose_names, write_review
 from lps.position_persistence import read_positions, write_positions
+from lps.positions import physical_position_totals, physical_transaction_totals
 from lps.transaction_persistence import read_transactions, write_transactions
 from lps.transactions import Transaction
 
@@ -45,20 +48,29 @@ def _replace_investor_transactions(
 def persist_investor_observation(
     investor: str, incoming: list[Transaction], *,
     transactions_path: Path, positions_path: Path,
-    allocations=None, purposes=None,
+    allocations=None, purposes=None, closing_balances=None,
 ) -> tuple[int, list[tuple[str, str, str]]]:
     """Validate the complete replacement before writing either factual file.
 
     The two replacements are individually atomic. Exclusive operator access
     and a private backup are required; pair-wide crash recovery is not yet
     guaranteed.
+    The PDF runner supplies printed closing balances; callers supplying
+    already-normalized evidence may not have a source statement.
     """
+    if closing_balances is not None:
+        validate_reconstructed_balances(closing_balances, physical_transaction_totals(incoming))
     existing_transactions = read_transactions(transactions_path) if transactions_path.exists() else []
     existing_positions = read_positions(positions_path) if positions_path.exists() else []
     family_positions, unassigned = preserve_investor_slices(
         existing_positions, investor, existing_transactions, incoming,
         allocations=allocations, purposes=purposes,
     )
+    if closing_balances is not None:
+        validate_reconstructed_balances(
+            closing_balances,
+            physical_position_totals(p for p in family_positions if p.id.investor == investor),
+        )
     family_transactions = _replace_investor_transactions(existing_transactions, investor, incoming)
     transactions_path.parent.mkdir(parents=True, exist_ok=True)
     positions_path.parent.mkdir(parents=True, exist_ok=True)
@@ -90,11 +102,11 @@ def run(
     validate_parse_warnings(data)
 
     print("Reconciling scheme unit balances ...")
-    results = validate_scheme_unit_balances(data)
-    print(f"Validated {len(results)} scheme block(s).")
+    ledger_investor = investor or str(data.investor_info.name).strip()
+    closing_balances = validate_scheme_unit_balances(data, investor=ledger_investor)
+    print(f"Validated {len(closing_balances)} full-history scheme block(s).")
 
     transactions = adapt_cas(data, investor_override=investor)
-    ledger_investor = investor or str(data.investor_info.name).strip()
     print(f"Adapted {len(transactions)} transaction(s) for {ledger_investor}.")
 
     if valuation_as_of_date is not None and any(
@@ -105,6 +117,7 @@ def run(
         active_count, unassigned = persist_investor_observation(
             ledger_investor, transactions, transactions_path=TRANSACTIONS_PATH,
             positions_path=POSITIONS_PATH,
+            closing_balances=closing_balances,
             allocations=read_allocations(attribution_path) if attribution_path else None,
             purposes=purpose_names(LPS_DATA_DIR.parent / "lfs" / "purpose.csv") if attribution_path else None,
         )
