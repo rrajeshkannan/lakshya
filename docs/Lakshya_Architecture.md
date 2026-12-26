@@ -1,29 +1,34 @@
 # Lakshya — Architecture
 
-Lakshya helps a family answer three questions about its mutual fund investments, typically once a year:
+Lakshya helps a family review its mutual fund investments, typically once a year.\
+It answers three questions:
 
 - **What do we own today, and which family goals does it fund?**\
-  LPS (Lakshya Position System) establishes the facts.
-- **How should we invest for each goal, and how much can we afford to allocate?**\
-  LFS (Lakshya Formation System) studies fund behaviour,\
-  selects a fund mix and lets the family decide funding.
-- **How do we move from what we own to that goal-oriented investment plan?**\
-  LTS (Lakshya Transition System) proposes practical changes, avoiding unnecessary trades while respecting existing holdings and restrictions.
+  LPS (Lakshya Position System) establishes the factual holdings and their Purpose allocation.
+- **Which fund mix suits each goal, and how much can we afford to allocate?**\
+  LFS (Lakshya Formation System) studies fund behaviour and selects a fund mix.\
+  The family then decides how much funding it can allocate to each Purpose.
+- **How do we move from today's holdings to that goal-oriented investment plan?**\
+  LTS (Lakshya Transition System) proposes practical changes, avoiding unnecessary trades.\
+  It respects existing holdings and restrictions when planning the transition.
 
 A family goal such as Education or Retirement is called a **Purpose**.\
 The family decides its desired amount, date (if applicable) and funding.\
-Lakshya analyses and proposes; people approve and carry out any transactions outside Lakshya.\
+Lakshya analyses investments and proposes changes for the family to approve.\
+People carry out any approved transactions outside Lakshya.\
 The next statement of actual holdings completes the cycle.
 
-This document follows the [C4 model](https://c4model.com/), moving from the system's surroundings to its applications,\
-their internals and their collaboration. Diagrams are kept with the code using Mermaid.\
-The [Annual Runbook](Lakshya_Annual_Runbook.md) is the separate, practical guide for operating the system.
+This document uses the [C4 model](https://c4model.com/) to explain the system's surroundings and applications.\
+It then explains their internals and collaboration.\
+Diagrams are kept with the code using Mermaid.\
+The [Annual Runbook](Lakshya_Annual_Runbook.md) separately provides practical operating instructions.
 
 Throughout this document, **T** is the chosen observation date for the review.\
-**CAS** means Consolidated Account Statement; it supplies actual investment transactions.\
+**CAS** means Consolidated Account Statement and supplies evidence of actual investment transactions.\
 **NAV** (net asset value) is the price of one fund unit.\
-**ISIN** identifies a particular fund scheme/plan; a **folio** is an account with the asset management company (AMC).\
-**SIP** is a systematic investment plan, used here for intended monthly contributions.
+**ISIN** identifies a particular fund scheme or plan.\
+A **folio** is an account with the asset management company (AMC).\
+**SIP** is a systematic investment plan used here for intended monthly contributions.
 
 ## 1. System context
 
@@ -50,24 +55,25 @@ flowchart TB
     class S,N,P,R external
 ```
 
-**Key:** dark blue = person; blue = Lakshya;\
-grey = external system or information source. Arrows show what is exchanged.
+**Key:** Dark blue identifies people, blue identifies Lakshya, and grey identifies external systems or sources.\
+Arrows show what is exchanged.
 
 The family obtains its statements and verifies scheme and tax information.\
-Lakshya obtains historical NAVs from mfapi.in and supplies analysis and proposed changes to the family.\
-When the family approves a plan, it executes any purchases or redemptions through its investment platform.\
-Only the resulting CAS can establish that a physical transaction has happened.\
-Moving existing units between family Purposes internally, by contrast, requires no external transaction.
+Lakshya obtains historical NAVs from mfapi.in for its analysis.\
+It supplies the resulting analysis and proposed changes to the family.\
+The family approves a plan before executing purchases or redemptions through its investment platform.\
+Only the resulting CAS establishes that a physical transaction has happened.\
+Moving existing units between family Purposes requires no external transaction.
 
 ## 2. Containers
 
 Lakshya runs on the family's computer as five Python command-line applications.\
-All five use the same local files; they do not call one another as services.\
-Here a container is an independently run application\
-or a logical file store, not a Docker container.
+All five use the same local files rather than calling one another as services.\
+Here a container means an independently run application or a logical file store.\
+It does not mean a Docker container.
 
-The applications below are arranged **left to right in the normal annual run order**.\
-Later observations and corrections return to LPS as needed.
+The applications below appear **left to right in the normal annual run order**.\
+Later observations and any necessary corrections return to LPS as needed.
 
 ```mermaid
 flowchart LR
@@ -101,11 +107,11 @@ flowchart LR
     style R fill:#f1f5f9,stroke:#94a3b8,color:#172554
 ```
 
-**Key:** blue boxes = applications; cylinders = file stores;\
-dashed arrows = order of human-invoked runs, not direct application calls.\
-Solid arrows show the operator's control of the applications and their shared file dependencies.\
-External CAS and NAV providers are shown in the system context;\
-the table below identifies exactly which application uses each source and store.\
+**Key:** Blue boxes represent applications, and cylinders represent file stores.\
+Dashed arrows show the order of human-invoked runs, not direct application calls.\
+Solid arrows show the operator's control and the shared file dependencies.\
+The system context shows the external CAS and NAV providers.\
+The table identifies which application uses each source and store.\
 The shared `core` Python library supplies common utilities within each application.
 
 | Application | What it reads | What it produces |
@@ -114,20 +120,22 @@ The shared `core` Python library supplies common utilities within each applicati
 | LPS Observation (`lps.runner`) | Imported book, mfapi.in NAV history, prior order and attribution evidence | Valued holdings, NAV history and reconciled/accepted attribution in `data/` |
 | LFS Formation (`lfs.runner`) | Admitted funds, NAV history, goal details, capital currently assigned to each Purpose | One selected fund mix (FINAL) per Purpose in `data/lfs/`; detailed analytical evidence in `output/` |
 | LFS Purpose Staging (`lfs.review_runner`) | Current FINAL and existing Purpose capital and monthly commitments | Human-approved revised funding in `data/lfs/`; review turns in `output/` |
-| LTS Transition (`lts.runner`) | Both actual holdings/transactions from LPS and committed funding/FINAL from LFS, scheme constraints | Retention, redemption, investment and SIP plans, tax estimate and order lineage in `data/`; review working files in `output/` |
+| LTS Transition (`lts.runner`) | Actual holdings and transactions from LPS. Committed funding and FINAL from LFS. Reviewed scheme constraints. | Retention, redemption, investment and SIP plans in `data/`. Tax estimate and order lineage in `data/`. Review working files in `output/`. |
 
-LTS needs both branches of evidence: LPS tells it what can actually be retained or sold,\
-while LFS tells it what the family intends to fund.
+LTS needs evidence from both LPS and LFS to plan a transition.\
+LPS establishes which existing holdings can actually be retained or sold.\
+LFS establishes what the family intends to fund.
 
 ### Domain model
 
-**Actual holdings and family goals are different things.** A CAS records investments in real fund accounts;\
-it does not say whether those units are intended for Education,\
-Retirement or some other Purpose. Lakshya adds that meaning through virtual Slices.
+**Actual holdings and family goals are different things.**\
+A CAS records actual fund investments but does not establish their family Purpose.\
+Those units could be intended for Education, Retirement or another Purpose.\
+Lakshya adds that meaning through virtual Slices.
 
-For example, suppose an investor owns 100 units of Fund A\
-in folio F123, at a NAV of ₹50.\
-The family decides to earmark 40 units for Education and 60 for Retirement.
+For example, suppose an investor owns 100 units of Fund A in folio F123.\
+The NAV is ₹50 per unit.\
+The family earmarks 40 units for Education and 60 for Retirement.
 
 | Investor | Folio | Fund (ISIN) | Slice | Purpose | Units | Market value |
 |---|---|---|---|---|---:|---:|
@@ -143,57 +151,64 @@ The sum of all Slices must equal the physical holding's observed units.
 | Concept | What it represents | Responsibility |
 |---|---|---|
 | Transaction | An actual purchase, redemption or other investment event evidenced by the CAS. A statement can contain multiple genuine events with identical details. | LPS records the facts, including transaction multiplicity. |
-| Physical holding | All units of one ISIN in one investor's folio. Identified by Investor + Folio + ISIN; purchase and redemption lot history belongs to this identity. | LPS derives units from Transactions. |
-| Slice | A virtual portion of a physical holding allocated to one Purpose; the first Slice is `slice-1`. | LPS preserves or updates the accepted allocation. |
-| Position | A specific Slice of a physical holding, identified by Investor + Folio + ISIN + Slice. | LPS records units, Purpose and observed valuation. |
-| Purpose | A family goal with a name, desired amount, due date (if finite) and monthly contribution. One Purpose may be funded by Positions across funds, folios and investors, or have none yet. | Family defines intent in LFS; LPS derives actual assigned capital. |
+| Physical holding | All units of one ISIN in one investor's folio. Identified by Investor + Folio + ISIN. Purchase and redemption lot history belongs to this identity. | LPS derives units from Transactions. |
+| Slice | A virtual portion of a physical holding allocated to one Purpose. The first Slice is `slice-1`. | LPS preserves or updates the accepted allocation. |
+| Position | A specific Slice of a physical holding. Identified by Investor + Folio + ISIN + Slice. | LPS records units, Purpose and observed valuation. |
+| Purpose | A family goal with a name, desired amount, due date (if finite) and monthly contribution. Positions across funds, folios and investors may fund one Purpose. A Purpose may also have no Positions yet. | Family defines intent in LFS; LPS derives actual assigned capital. |
 | Fund | One admitted mutual fund scheme/plan, identified by ISIN. | LFS analyses its observed NAV history; LPS supplies that history. |
 | Team | A set of one, two or three Funds considered together. | LFS assesses collective behaviour before choosing weights. |
-| Composition | A Team with explicit positive weights totalling 100%, such as 60% Fund A and 40% Fund B. | LFS analyses candidates and selects one FINAL Composition for each Purpose. |
+| Composition | A Team with explicit positive weights totalling 100%. For example, 60% Fund A and 40% Fund B. | LFS analyses candidates and selects one FINAL Composition for each Purpose. |
 | FINAL | The selected Composition for a Purpose, frozen for the current review. | LFS selects it scientifically; the family can change funding, not this fund mix, during staging. |
 | CURRENT | The actual investment book, valued at T with its latest accepted Purpose allocation. | LPS provides the observed facts. |
 | TARGET | The committed amount for a Purpose multiplied by its FINAL weights. This is an intended allocation, not an observed holding. | LFS supplies committed funding and FINAL; LTS derives TARGET. |
-| Transition Order | A proposed redemption and destination purchase with an order ID; each leg may correspond to zero, one or many actual transactions. | LTS proposes; LPS reconciles against later CAS evidence. |
+| Transition Order | A proposed redemption and destination purchase with an order ID. Each leg may correspond to zero, one or many actual transactions. | LTS proposes; LPS reconciles against later CAS evidence. |
 
-Each accepted Position belongs to exactly one Purpose.\
-A Purpose can have zero Positions (e.g. a new goal not yet funded).\
-A newly discovered holding with no established Purpose remains visibly unassigned until resolved.
+Each accepted Position belongs to exactly one Purpose at a time.\
+A Purpose can have zero Positions, such as a new unfunded goal.\
+A newly discovered holding remains visibly unassigned until its Purpose is established.
 
 **Formation is not funding, and a plan is not a fact.**\
-Suppose Education has ₹100,000 of CURRENT capital and FINAL is 60% Fund A / 40% Fund B.\
-The family commits ₹120,000 after reviewing its other Purposes and available new money.\
-Its nominal TARGET is then ₹72,000 and ₹48,000 respectively.\
-LTS works out how to meet that TARGET using existing and additional money,\
-taking account of restrictions on selling holdings.\
-The immediate allocation may differ from the nominal weights if holdings need to be retained;\
-FINAL itself remains unchanged. Monthly contributions follow FINAL separately.\
-Neither the new capital nor the proposed purchases become factual units until actual evidence arrives.
+Suppose Education has ₹100,000 of CURRENT capital, with a selected FINAL Composition.\
+Its FINAL specifies 60% Fund A and 40% Fund B.\
+The family considers its other Purposes and any available new money.\
+It then commits ₹120,000 to Education.\
+Its nominal TARGET is ₹72,000 in Fund A and ₹48,000 in Fund B.
+
+LTS works out how to meet that TARGET using existing and additional money.\
+It accounts for any restrictions on selling holdings.\
+Required retention may cause the immediate allocation to differ from the nominal weights.\
+FINAL itself remains unchanged.\
+Monthly contributions follow FINAL separately.\
+Neither new capital nor proposed purchases become factual units until actual evidence arrives.
 
 ### Information exchanged between LPS, LFS and LTS
 
 These five information contracts (C1–C5) define what each system needs from the others.\
-They distinguish evidence, approved intent and proposed execution\
-so that the same financial fact is not independently maintained in multiple systems.
+They distinguish evidence, approved intent and proposed execution.\
+This prevents multiple systems from independently maintaining the same financial fact.
 
 | Contract | From → To | Information and why it is needed |
 |---|---|---|
-| C1 — Formation evidence | LPS → LFS | Admitted Fund identities and observed NAV histories through T; exact existing capital by Purpose. LFS evaluates investment behaviour and funding feasibility without needing individual slices or tax lots. The capital projection is calculated in memory from the valued book. |
-| C2 — Transition evidence | LPS → LTS | Actual Positions, relevant Transactions, valuation, accepted Purpose allocation, fund classifications and reviewed restrictions. LTS needs the underlying facts to establish what is available for retention or redemption. |
-| C3 — Formation intent | LFS → LTS | Committed TARGET capital by Purpose, FINAL fund weights, complete monthly budget and current review provenance. This is what the family wants to fund; it does not prescribe individual investor, folio or tax-lot assignments. |
-| C4 — Transition proposal | LTS → Family | Proposed retained/redeemed slices, orders, additional investment and monthly SIP plans, constraints, tax estimates and the reviewed proposal digest. The family checks feasibility before acting. |
-| C5 — Reconciliation and attribution | Family + new CAS → LPS | Explicit acceptance of a wholly retained allocation, or actual completed/partial transaction evidence followed by accepted allocation. LPS preserves the order lineage, establishes real units from evidence and records attribution without inventing transactions. |
+| C1 — Formation evidence | LPS → LFS | Admitted Fund identities and observed NAV histories through T. Exact existing capital by Purpose. LFS evaluates investment behaviour and funding feasibility without needing individual slices or tax lots. The capital projection is calculated in memory from the valued book. |
+| C2 — Transition evidence | LPS → LTS | Actual Positions, relevant Transactions, valuation and accepted Purpose allocation. Fund classifications and reviewed restrictions. LTS needs the underlying facts to establish what is available for retention or redemption. |
+| C3 — Formation intent | LFS → LTS | Committed TARGET capital by Purpose, FINAL fund weights, complete monthly budget and current review provenance. This is what the family wants to fund. It does not prescribe individual investor, folio or tax-lot assignments. |
+| C4 — Transition proposal | LTS → Family | Proposed retained/redeemed slices, orders, additional investment plans and monthly SIP plans. Constraints, tax estimates and the reviewed proposal digest. The family checks feasibility before acting. |
+| C5 — Reconciliation and attribution | Family + new CAS → LPS | Explicit acceptance of a wholly retained allocation. Alternatively, actual completed/partial transaction evidence followed by accepted allocation. LPS preserves order lineage and establishes real units from evidence. It records attribution without inventing transactions. |
 
-All five application entrypoints and their supporting files are covered\
-from an operator's perspective in the [Annual Runbook](Lakshya_Annual_Runbook.md).
+The [Annual Runbook](Lakshya_Annual_Runbook.md) covers all five application entrypoints and their supporting files.\
+It explains them from the operator's perspective.
 
 ## 3. Components
 
-This section explains how each application fulfils its responsibility. Components group related Python modules;\
-the module names inside the diagrams are starting points for a maintainer reading the code.
+This section explains how each application fulfils its responsibility.\
+Components group related Python modules into cohesive parts of each application.\
+Module names inside the diagrams help maintainers locate the relevant code.
 
-**Key:** light-blue rectangles = components; grey cylinders = file stores; grey rectangles = external systems;\
-enclosing box = application boundary. Arrows show calls or data flow.\
-The detailed implementation remains in the source and tests rather than a separate class inventory.
+**Key:** Light-blue rectangles represent components, and grey cylinders represent file stores.\
+Grey rectangles represent external systems.\
+The enclosing box marks the application boundary.\
+Arrows show calls or data flow.\
+Detailed implementation remains in the source and tests, not a separate class inventory.
 
 ### 3.1 CAS import container (LPS)
 
@@ -220,23 +235,24 @@ flowchart TB
     style I fill:#f8fafc,stroke:#64748b,color:#172554
 ```
 
-LPS starts with the full transaction history for each investor, not a list of expected purchases.\
+LPS starts with the full transaction history for each investor, not expected purchases.\
 The importer checks the parsed CAS against its printed unit balances and parser warnings.\
-It replaces that investor's transaction history and calculates physical holdings from it; other investors are unaffected.
+It replaces that investor's transaction history without affecting any other investor's history.\
+It then calculates that investor's physical holdings from the transaction history.
 
 Existing Purpose allocation is preserved where the evidence makes that safe:
 
-- Unchanged holdings keep their accepted Slices exactly.\
-  A single-Slice holding keeps its Purpose as its units change;\
-  a fully redeemed holding has zero units.
+- Unchanged holdings keep their previously accepted Slices and allocations exactly as they were.\
+  A single-Slice holding keeps its Purpose as its units change.\
+  A fully redeemed holding has zero units.
 - New holdings are initially unassigned.
-- If a holding is already shared among Purposes and has new physical transactions,\
-  the family must confirm a complete allocation against the new evidence,\
-  even if the net unit balance happens to be unchanged.
+- A shared holding may have new physical transactions affecting multiple Purposes.\
+  The family must confirm a complete allocation against the new evidence.\
+  This applies even when the net unit balance remains unchanged.
 
 Missing or revised prior unit transactions, inconsistent balances and unresolved ambiguity prevent publication.\
-Two same-date transactions with the same amount and description can both be genuine;\
-the importer preserves multiplicity rather than deduplicating by appearance.
+Two same-date transactions with identical amounts and descriptions can both be genuine.\
+The importer preserves transaction multiplicity rather than deduplicating by appearance.
 
 ### 3.2 Observation and reconciliation container (LPS)
 
@@ -272,42 +288,50 @@ flowchart TB
     class S external
 ```
 
-After import, the family needs to know both **how much the holdings are worth at T**\
-and **whether transactions from any earlier transition plan have actually occurred**. These are separate tasks.
+After import, the family needs to know **how much the holdings are worth at T**.\
+It also needs to establish **whether transactions from earlier transition plans actually occurred**.\
+These are separate tasks.
 
-**Valuation:** the date through which transactions were observed and the date used to value holdings\
-are distinct. If T is a holiday or there is no NAV for that day,\
-use the most recent published NAV on or before T.\
-Never invent or interpolate a price. Market value = units × NAV.\
-A review at T checks that saved values agree with the NAV and unit balances,\
-and that no subsequent unit-changing transaction makes the book unsuitable for that date.\
-LPS fetches NAV for active holdings; additional admitted fund history must be obtained\
-separately through the same LPS helper. A source correction invalidates affected analytical evidence.
+**Valuation:** The transaction-through date and the holdings valuation date are distinct.\
+A holiday or another missing NAV observation may leave T without a published price.\
+Use the most recent published NAV on or before T.\
+Never invent or interpolate a price.\
+Market value = units × NAV.
 
-**Capital by Purpose:** LFS does not need individual folios\
-or Slices to decide on a fund mix.\
-The read-only `lps/purpose_capital.py` helper validates CURRENT at T\
-and sums the value of accepted Positions for each declared Purpose, including zero for unfunded Purposes.\
+A review at T checks that saved values agree with NAV and unit balances.\
+It also checks for subsequent unit-changing transactions that invalidate the book at T.\
+LPS fetches NAV history for active holdings in the actual investment book.\
+Obtain additional admitted fund history separately through the same LPS helper.\
+A source correction invalidates affected analytical evidence.
+
+**Capital by Purpose:** LFS needs no individual folios or Slices to select a fund mix.\
+The read-only `lps/purpose_capital.py` helper validates CURRENT at T.\
+It sums accepted Position values for each declared Purpose, including zero for unfunded Purposes.
+
 It rejects active allocations to undeclared Purposes and invalid valuations.\
-It uses the latest accepted Purpose allocation, not a reconstruction\
-of how the family labelled holdings in earlier years.\
+It uses the latest accepted Purpose allocation rather than reconstructing historical Purpose attribution.\
 The result is computed in memory rather than stored as a second factual book.
 
-**Reconciliation and attribution:** a proposed transition order can be executed in several parts, or not executed yet.\
+**Reconciliation and attribution:** A proposed order may be executed in parts or remain unexecuted.\
 Its redemptions and purchases need not arrive in order.\
-Auto-link an unambiguous single source order or an event\
-exactly covering a source group; otherwise require explicit REDEEM/PURCHASE evidence.\
-Purchase link must match the actual CAS event, and a transaction cannot be consumed twice.\
-CLOSE is human confirmation after complete redemption and verified purchase.\
-If the actual purchase amount differs from the proceeds of the redemption,\
-the difference is reported for human review rather than assumed to be fees, tax or surplus cash.\
-Fully explained new holdings may inherit their one reviewed order-linked Purpose/Slice;\
-all other ambiguous/residual holdings require a human allocation.\
-Acceptance receipts record which prior allocation and actual evidence the family approved,\
-so an unchanged accepted observation is not repeatedly presented for approval.\
-For a transition requiring only internal reassignment of already-owned units,\
-the alternate retained-acceptance mode validates the exact reviewed proposal and current facts\
-before changing the Purpose allocation; the physical units and transactions remain unchanged.
+Auto-link an unambiguous single source order or an event exactly covering a source group.\
+Otherwise require explicit REDEEM/PURCHASE evidence.\
+A purchase link must match the actual CAS event.\
+A transaction cannot be consumed twice.\
+CLOSE is human confirmation after complete redemption and verified purchase.
+
+The actual purchase amount may differ from the proceeds of the redemption.\
+Report the difference for human review.\
+Do not assume that fees, tax or surplus cash explain it.
+
+Fully explained new holdings may inherit their single reviewed order-linked Purpose/Slice.\
+All other ambiguous or residual holdings require a human allocation.\
+Acceptance receipts record the prior allocation and actual evidence approved by the family.\
+An unchanged accepted observation is therefore not repeatedly presented for approval.
+
+The alternate retained-acceptance mode handles transitions requiring only internal reassignment of already-owned units.\
+It validates the exact reviewed proposal against current facts before changing Purpose allocation.\
+Physical units and transactions remain unchanged.
 
 ### 3.3 Formation container (LFS)
 
@@ -341,72 +365,87 @@ flowchart TD
     style F fill:#f8fafc,stroke:#64748b,color:#172554
 ```
 
-Formation answers **which fund mix is suited to each Purpose**,\
-independently of where the family currently holds its money.\
+Formation answers **which fund mix is suited to each Purpose**.\
+The choice is independent of the family's current fund holdings.\
 It compares historical fund behaviour, not past transactions of the family.\
-The process progressively narrows the choice from individual funds to one weighted mix per Purpose.
+It progressively narrows individual fund choices to one weighted mix per Purpose.
 
-Two complementary lenses are used throughout: **Elevation** measures the growth experienced over rolling periods\
-and **Protection** measures the depth and frequency of falls from previous peaks.\
-A candidate can be removed if another candidate is at least as good\
-on every measured dimension and strictly better on at least one.\
+Formation uses two complementary lenses to compare the observed behaviour of funds.\
+**Elevation** measures growth experienced over rolling periods.\
+**Protection** measures the depth and frequency of falls from previous peaks.\
+A candidate can be removed if another is at least as good on every dimension.\
+The other candidate must be strictly better on at least one dimension.\
 Neither lens predicts the future.
 
 | Stage | Question | Production rule |
 |---|---|---|
-| FUND | Which individual funds are worth combining? | Start from funds admitted by the family. Measure Elevation and Protection across 40 dimensions; remove dominated candidates using Pareto comparison. Audit evidence explains the decision. |
+| FUND | Which individual funds are worth combining? | Start from funds admitted by the family. Measure Elevation and Protection across 40 dimensions. Remove dominated candidates using Pareto comparison. Audit evidence explains the decision. |
 | TEAM | Which combinations of funds behave well together? | Form every unique single-fund, two-fund and three-fund Team of FUND survivors. Compute the native collective NAV and apply the same 40-dimension comparison. |
-| COMPOSITION / GLOBAL | How much should each member of a Team receive? | Test all positive weights in 5% steps (1, 19 or 171 candidates for Teams of 1, 2 or 3 funds). Store their measured behaviour (fingerprints) in working files and retain the overall non-dominated frontier across all Teams. |
-| MISSION | Could the Composition support this particular goal? | For a dated goal, calculate the return required by its target, current capital and explicit monthly contribution (including zero). Require historically observed upper return at least that high, then compare Protection only. Open-ended goals skip the return requirement. Additional trajectory analysis describes past behaviour but does not remove candidates. |
-| FINAL | Which remaining Composition offers the closest balance to the ideal? | Rank each metric relative to the candidates; choose the mix with the smallest combined distance from the ideal across the selected metrics. No extra elimination or human preference weights. |
+| COMPOSITION / GLOBAL | How much should each member of a Team receive? | Test all positive weights in 5% steps. Teams of 1, 2 or 3 funds have 1, 19 or 171 candidates respectively. Store their measured behaviour (fingerprints) in working files. Retain the overall non-dominated frontier across all Teams. |
+| MISSION | Could the Composition support this particular goal? | For a dated goal, calculate the required return from its target and current capital. Include the explicit monthly contribution (including zero). Require the historically observed upper return to meet or exceed that required return. Then compare Protection only. Open-ended goals skip the return requirement. Additional trajectory analysis describes past behaviour but does not remove candidates. |
+| FINAL | Which remaining Composition offers the closest balance to the ideal? | Rank each metric relative to the candidates. Choose the mix closest to the ideal across the selected metrics. The combined distance determines the winner. No extra elimination or human preference weights. |
 
-For a finite Purpose, **Achievability** compares the annual return needed to reach the desired amount\
-(given existing capital and monthly contributions) with the selected Composition's observed historical growth.\
-It is evidence of how demanding the goal is, not a probability of success.\
+For a finite Purpose, **Achievability** compares required annual return with observed historical growth.\
+It derives the required return from the desired amount, existing capital and monthly contributions.\
+The observed growth comes from the selected Composition.\
+Achievability indicates how demanding the goal is, not its probability of success.\
 Purpose Staging can improve Achievability by changing funding without selecting another Composition.
 
 **Scientific specification** (the details below enable a maintainer to reproduce the same decisions):
 
-- Elevation (growth): rolling compound annual growth rate (CAGR) = (end NAV / start NAV)^(1/years) − 1,\
-  using the latest real observation on or before the lookback date.\
-  Seven upward metrics (min, P25, median, P75, max, mean, positive-period %) at 3/5/7/10 years = 28 dimensions.
-- Protection: severity = 1 − NAV / running high-water mark.\
-  Twelve downward dimensions: median, P75/P90/P95/P99/max severity, and proportions of observations at or above 5/10/15/20/25/30% severity.\
-  No benchmark or recovery-time lens in this gate.
-- Weak Pareto dominance means A can displace B only if A is no worse\
-  on every declared dimension and strictly better on at least one.\
-  Otherwise both may survive; the remaining non-dominated candidates constitute the frontier.\
-  Missing or non-finite evidence cannot establish dominance. Use streaming frontiers where needed,\
-  without changing the scientific surface. Audit explanations come from the same comparator pass.
-- **Native NAV progression is intentional:** TEAM(t) = sum of member NAV(t);\
+- Elevation measures growth using rolling compound annual growth rates (CAGR).\
+  CAGR = (end NAV / start NAV)^(1/years) − 1.\
+  Use the latest real observation on or before the lookback date.\
+  Seven upward metrics are min, P25, median, P75, max, mean and positive-period percentage.\
+  Evaluate each at 3/5/7/10 years, giving 28 dimensions.
+- Protection measures severity: 1 − NAV / running high-water mark.\
+  Six downward dimensions are median, P75, P90, P95, P99 and max severity.\
+  Six more measure proportions of observations at or above 5/10/15/20/25/30% severity.\
+  This gate has no benchmark or recovery-time lens.
+- Weak Pareto dominance requires A to be no worse than B on every declared dimension.\
+  A must also be strictly better on at least one dimension to displace B.\
+  Otherwise both may survive, and remaining non-dominated candidates constitute the frontier.\
+  Missing or non-finite evidence cannot establish dominance.\
+  Use streaming frontiers where needed without changing the scientific surface.\
+  Audit explanations come from the same comparator pass.
+- **Native NAV progression is intentional.**\
+  TEAM(t) = sum of member NAV(t).\
   COMPOSITION(t) = sum of weight × member NAV(t).\
-  Use the union of actual dates over common observed history, with the last known print per member.\
-  Do not normalize NAVs to a common starting value. These native-price aggregates are not conventional\
-  initial-capital-weighted portfolio returns and are not invariant to independently rescaling one member.\
+  Use the union of actual dates over common observed history.\
+  Use the last known print per member.\
+  Do not normalize NAVs to a common starting value.\
+  These native-price aggregates are not conventional initial-capital-weighted portfolio returns.\
+  Independently rescaling one member's NAV can change these native-price aggregates.\
   This is an owner-approved design, not a defect to silently correct.
 - MISSION derives a finite horizon in whole years from the due date.\
-  Use the longest supported analytical horizon not exceeding it (3/5/7/10 years);\
-  an open-ended Purpose uses 7Y. Shorter than 3Y has no supported analytical horizon.\
-  A required return solves for the goal from current capital\
-  and end-of-month contributions; zero is sufficient if funding alone reaches it.\
+  Choose the longest supported analytical horizon that does not exceed it (3/5/7/10 years).\
+  An open-ended Purpose uses a fixed 7Y analytical horizon.\
+  No supported analytical horizon exists for a period shorter than 3Y.\
+  Solve for the return required to reach the goal from current capital and end-of-month contributions.\
+  Zero required return is sufficient if funding alone reaches the goal.\
   Achievability is qualitative observed evidence, not a likelihood or forecast.
-- FINAL applies compromise programming. The ideal point (Utopia) would score best on every metric simultaneously,\
-  which real candidates seldom do. Seven Elevation metrics at the selected horizon\
-  and all twelve native Protection metrics form up to 19 axes (spokes).\
-  Convert each metric to an average-tie percentile desirability x in [0,1],\
-  reversing adverse metrics so higher is always better. Remove constant axes within the declared tolerance.\
+- FINAL applies compromise programming.\
+  The ideal point (Utopia) would score best on every metric simultaneously.\
+  Real candidates seldom achieve that ideal across all metrics.\
+  Seven Elevation metrics use the selected horizon.\
+  All twelve native Protection metrics also participate, giving up to 19 axes (spokes).\
+  Convert each metric to an average-tie percentile desirability x in [0,1].\
+  Reverse adverse metrics so higher is always better.\
+  Remove constant axes within the declared tolerance.\
   The gap from the ideal on an axis is regret = 1 − x.\
-  Choose the minimum unweighted Euclidean distance (L2 = sqrt(sum(regret²)));\
-  break ties by smallest maximum regret (L-infinity), then Composition identity.\
-  The joint frontier, alternate Lp distances (1 to 10 by 0.25),\
-  leave-one-spoke and deterministic bootstrap (5,000 default) examine sensitivity of that selection.\
-  They are diagnostics, not additional elimination rules or forecasts.
-- Exactly one fully evidenced MISSION survivor is a valid `singleton_survivor`, not an assertion of comparative robustness.\
-  One varying spoke is valid (leave-one-spoke diagnostic unavailable). Multiple indistinguishable candidates/no varying dimensions,\
-  incomplete selected axes or no survivors are errors, not arbitrary winners.
+  Choose the minimum unweighted Euclidean distance: L2 = sqrt(sum(regret²)).\
+  Break ties by smallest maximum regret (L-infinity), then Composition identity.\
+  Sensitivity diagnostics include the joint frontier and alternate Lp distances (1 to 10 by 0.25).\
+  They also include leave-one-spoke and deterministic bootstrap (5,000 default).\
+  These diagnostics are not additional elimination rules or forecasts.
+- Exactly one fully evidenced MISSION survivor is a valid `singleton_survivor`, without asserting comparative robustness.\
+  One varying spoke is valid, but the leave-one-spoke diagnostic is unavailable.\
+  Multiple indistinguishable candidates with no varying dimensions are an error.\
+  Incomplete selected axes or no survivors are also errors.\
+  Do not choose arbitrary winners.
 
-These scientific decisions, including metrics, weight grid, percentile semantics, tie-breaks, bootstrap and historical cutoffs,\
-must change only through an explicitly agreed versioned specification and tests.
+The scientific specification governs metrics, weight grid, percentile semantics, tie-breaks, bootstrap and historical cutoffs.\
+Change these decisions only through an explicitly agreed versioned specification and tests.
 
 ### 3.4 Purpose Staging container (LFS)
 
@@ -434,38 +473,47 @@ flowchart TB
     style R fill:#f8fafc,stroke:#64748b,color:#172554
 ```
 
-Formation chooses the fund mix for each Purpose. Purpose Staging lets the family decide\
-**how much existing capital and monthly SIP to assign to each Purpose**,\
-seeing the effect on Achievability before committing. The selected FINAL, desired amount and due date stay fixed.
+Formation chooses the fund mix that will serve each declared Purpose.\
+Purpose Staging lets the family decide **existing capital and monthly SIP allocations per Purpose**.\
+It shows the effect on Achievability before the family commits.\
+The selected FINAL, desired amount and due date stay fixed.
 
-There are two distinct common pools: one for available capital\
-and one for the recurring monthly budget. For example,\
-if the family releases ₹20,000 of assigned capital and ₹1,000 of monthly SIP from one Purpose,\
-those resources become available to allocate to other Purposes.\
-They may also declare new lump-sum money and new monthly contributions.\
-The family chooses percentages of the available pools in each review turn; no Purpose is automatically prioritised.
+There are two distinct common pools: one for capital and another for monthly commitments.\
+For example, the family releases ₹20,000 of capital from one Purpose.\
+It also releases ₹1,000 of monthly SIP from that Purpose.\
+Both become available for allocation to other Purposes.
+
+The family may also declare new lump-sum money and new monthly contributions.\
+It chooses percentages of the available pools in each review turn.\
+No Purpose is automatically prioritised.
 
 Both pools conserve resources separately:
 
 - Staged capital + capital pool = initial displayed capital + prospective lump sum.
 - Staged monthly SIP + SIP pool = initial budget + prospective monthly SIP.
 
-A new-money amount entered on a subsequent turn replaces the earlier cumulative commitment;\
-it is not automatically added a second time.\
+New-money amounts entered on subsequent turns replace earlier cumulative commitments.\
+The review does not automatically add them a second time.\
 Acquisitions in a turn share the available pool once.\
-Rounding to paise is deterministic and retains the total.\
-After every turn, Achievability is recalculated against the revised capital and SIP,\
-using the same FINAL. Completed turns remain in the current working history;\
-changes of mind are handled through another release/acquisition turn.
+Rounding to paise is deterministic and retains the total.
 
-Only when the family approves the allocation and both pools are empty\
-can it COMMIT the funding decision.\
-Until then, the review is working state, not an instruction to LTS.\
-`reviewed_capital.json` preserves exact TARGET amounts with the LPS valuation residual policy, source hashes,\
-revision, commitment totals and `COMMITTED` status. A PREPARING or stale publication cannot authorize LTS.\
-A review with no changes preserves the exact observed capital;\
-a fully released Purpose has zero committed capital. The Purpose CSV holds goal details,\
-while reviewed capital stores the approved funding. The actual LPS book remains unchanged.
+After every turn, Achievability is recalculated against the revised capital and SIP.\
+It uses the same FINAL.\
+Completed turns remain in the current working history.\
+Changes of mind are handled through another release/acquisition turn.
+
+COMMIT requires both pools to be empty and the family's explicit approval.\
+Until then, the review is working state, not an instruction to LTS.
+
+`reviewed_capital.json` preserves exact TARGET amounts using the LPS valuation residual policy.\
+It also records source hashes, revision, commitment totals and `COMMITTED` status.\
+A PREPARING or stale publication cannot authorize LTS.
+
+A review with no changes preserves the exact observed capital.\
+A fully released Purpose has zero committed capital.\
+The Purpose CSV holds goal details.\
+Reviewed capital stores the approved funding.\
+The actual LPS book remains unchanged.
 
 ### 3.5 Transition container (LTS)
 
@@ -498,47 +546,60 @@ flowchart TD
 ```
 
 LTS turns the family's funding decisions into a practical transition from CURRENT to TARGET.\
-It is not a second fund selection process.\
-Its first question is what existing holdings can be reused,\
-rather than assuming the family must sell everything and buy the FINAL funds again.
+LTS is not a second fund selection process.\
+It begins by identifying which existing holdings can be reused.\
+It does not assume the family must sell everything and repurchase the FINAL funds.
 
-For planning, all existing holdings are considered as a common family pool\
-(even if previously assigned to other Purposes). Existing chosen holdings and restricted lots are retained first.\
-LTS can propose assigning a Slice to another Purpose without selling the physical units.\
-The retain-and-cascade process absorbs necessary retained surplus or restrictions by adjusting the **immediate** funded allocation\
-while preserving each committed Purpose budget, recording the reasons for differences from FINAL.\
-Remaining gaps are funded through proposed redemption proceeds and additional capital in proportion to those gaps.\
-Actual units/value are conserved; expected additional money is not treated as units already held.
+For planning, all existing holdings belong to a common family pool regardless of prior attribution.\
+Existing chosen holdings and restricted lots are retained first.\
+LTS can propose assigning a Slice to another Purpose without selling the physical units.
 
-**Which units can be sold?** LTS derives purchase lots from actual transactions within each physical holding.\
-FIFO (first in, first out) means its oldest available units are considered sold first.\
-The implemented lot model restricts Equity Linked Savings Scheme (ELSS)\
-units before the third acquisition anniversary and non-ELSS equity through 365 days\
-(the latter is a family policy, not a statutory prohibition).\
+Retain-and-cascade adjusts the **immediate** funded allocation to absorb retained surplus or necessary restrictions.\
+It preserves each committed Purpose budget and records the reasons for differences from FINAL.\
+Proposed redemption proceeds and additional capital fund the remaining gaps proportionally.\
+Actual units and value are conserved.\
+Expected additional money is not treated as units already held.
+
+**Which units can be sold?**\
+LTS derives purchase lots from actual transactions within each physical holding.\
+FIFO (first in, first out) means the oldest available units are considered sold first.\
+The lot model restricts Equity Linked Savings Scheme (ELSS) units before their third acquisition anniversary.\
+It restricts non-ELSS equity through 365 days under family policy.\
+That family policy is not a statutory prohibition.\
 Do not skip restrictions when the production ledger is missing or inconsistent.
 
-**Who holds the proposed allocation?** Retained holdings keep their Investor/Folio/ISIN;\
-the existing-money cascade attempts balanced investor exposure without moving retained ownership.\
-Separate new lump sums and monthly commitments follow the family 50:50 investor policy to paise precision;\
-monthly SIP uses the original FINAL weights,\
-independent of immediate cascade adjustments. A new investment reuses a folio only\
-if dedicated to the same Investor/Purpose/ISIN and remains compatible with planned attribution.\
-Otherwise the plan uses a placeholder, `NEW_FOLIO_<INVESTOR>_<PURPOSE>_<ISIN_SUFFIX>`, until an actual folio is observed.\
+**Who holds the proposed allocation?**\
+Retained holdings keep their Investor/Folio/ISIN.\
+The existing-money cascade attempts balanced investor exposure without moving retained ownership.
+
+New lump sums and monthly commitments separately follow the family 50:50 investor policy.\
+The investor allocation is calculated to paise precision.\
+Monthly SIP uses the original FINAL weights, independent of immediate cascade adjustments.
+
+A new investment reuses a folio only if dedicated to the same Investor/Purpose/ISIN.\
+The folio must remain compatible with planned attribution.\
+Otherwise the plan uses a placeholder: `NEW_FOLIO_<INVESTOR>_<PURPOSE>_<ISIN_SUFFIX>`.\
+It remains a placeholder until LPS observes an actual folio.\
 This preserves Purpose-specific acquisition chronology and avoids unnecessary physical trades.
 
 **Can the proposed purchases be made, and what tax might arise?**\
-Purchase preflight uses dated human-verified scheme/plan/channel minimums and increments for initial, subsequent and monthly purchases.\
-It reports unknown/infeasible amounts and feasible nearby alternatives without rounding or reallocating the approved plan silently.\
-Recheck actual proceeds and constraints at execution. LTS saves the structured tax estimate durably\
-for the family's tax planning even after working files are cleared.\
-This estimate currently uses fixed FY 2026–27 labels and assumptions;\
-it is neither actual tax liability nor verification of the law for a subsequent year.
+Purchase preflight uses dated human-verified scheme/plan/channel minimums and increments.\
+It checks the amount constraints for initial, subsequent and monthly purchases.\
+It reports unknown or infeasible amounts and feasible nearby alternatives.\
+It never silently rounds or reallocates the approved plan.\
+Recheck actual proceeds and constraints at execution.
 
-**When does the plan become reality?** LTS publishes proposals, not trades or actual holdings.\
-For fully retained allocations, LPS can accept the reviewed manifest\
-against current source evidence and update the internal earmarks.\
-For changes involving external purchases or redemptions, later CAS establishes the actual units;\
-verified order linkage or explicit human attribution completes the cycle.\
+LTS saves the structured tax estimate durably for the family's tax planning.\
+It remains available even after working files are cleared.\
+The estimate currently uses fixed FY 2026–27 labels and assumptions.\
+It establishes neither actual tax liability nor the applicable law for a subsequent year.
+
+**When does the plan become reality?**\
+LTS publishes proposals, not trades or actual holdings.\
+For fully retained allocations, LPS can accept the reviewed manifest against current source evidence.\
+LPS then updates the internal earmarks to reflect the accepted allocation.\
+After external purchases or redemptions, later CAS establishes the actual units.\
+Verified order linkage or explicit human attribution completes the cycle.\
 LTS does not alter LPS Transactions or Positions.
 
 ## 4. Annual review and subsequent observations
@@ -578,23 +639,25 @@ sequenceDiagram
     end
 ```
 
-**Key:** solid arrows = operator requests/execution; dashed = results and evidence.\
-Each request is a separate command reading shared local files. The first annual run begins\
-after preservation of the previous durable record and clearance of completed working files.\
-Review turns, intermediate evidence and restart files stay available throughout that run.\
-The later CAS observations may occur between annual formation reviews;\
-they do not automatically trigger a new Formation.
+**Key:** Solid arrows show operator requests and execution, while dashed arrows show results and evidence.\
+Each request is a separate command reading shared local files.\
+Preserve the previous durable record and clear completed working files before the first annual run.\
+Review turns, intermediate evidence and restart files stay available throughout the run.\
+Later CAS observations may occur between annual formation reviews.\
+They do not automatically trigger a new Formation.
 
-When a Purpose is fulfilled (e.g. Education fees have been paid),\
-LPS observes any actual redemptions first. The family then reallocates its remaining capital and freed monthly SIP through the common pools.\
-The Purpose can be removed only after no active Position belongs to it\
-and its monthly commitment has been resolved. Retirement can receive the excess\
-if the family wishes; there is no automatic priority or redistribution.
+A Purpose may be fulfilled, for example when Education fees have been paid.\
+LPS first observes any actual redemptions associated with the fulfilled Purpose.\
+The family reallocates remaining capital and freed monthly SIP through the common pools.\
+Remove a fulfilled Purpose only when no active Position belongs to it.\
+Its monthly commitment must also be resolved.\
+Retirement can receive the excess if the family wishes.\
+There is no automatic priority or redistribution.
 
 ## 5. Persistence and recovery
 
-Files have different lifetimes based on what they represent.\
-Original evidence, factual records, accepted decisions and proposed transitions must remain available across annual cycles.\
+Files have different lifetimes based on their role in the annual cycle.\
+Original evidence, factual records, accepted decisions and proposed transitions must survive annual cycles.\
 Intermediate calculations and review working state support only the current run.\
 The family versions durable outcomes privately.
 
@@ -603,53 +666,61 @@ The family versions durable outcomes privately.
 | `input/` | Original private CAS evidence; never commit it or passwords. |
 | `data/nav/` | Durable observed historical NAVs, not a disposable calculation cache. |
 | `data/lps/` | Durable factual Transactions/Positions, reviewer scope/constraints, transition manifest and settlement mapping. `attribution_acceptances/` is private durable evidence (Git-ignored). |
-| `data/lfs/` | Purpose intent, current FINAL archive, reviewed capital and manifest (currently contains run metadata plus publication provenance). These are durable decisions/hand-off evidence. |
-| `data/lts/` | Durable reviewed materialized slices, cascade explanation, execution playbook, separate optional investment and monthly plans, tax estimate and manifest. |
+| `data/lfs/` | Purpose intent, current FINAL archive, reviewed capital and manifest. The manifest currently contains run metadata and publication provenance. These are durable decisions and hand-off evidence. |
+| `data/lts/` | Durable reviewed materialized slices, cascade explanation and execution playbook. Separate optional investment and monthly plans, tax estimate and manifest. |
 | `output/` | Transient fingerprints, stage/frontier CSVs, per-Purpose evidence, audit/logs, `.runtime`, checkpoints, local review inputs and turn history. |
 
-The Historical Snapshot is the family's way of preserving the completed review in private version history,\
-not another application or ledger. Clear the completed `output/` tree (including hidden files)\
-**only before the first CAS import of the next fresh annual sequence**, never between applications,\
-review turns or retries. A private copy of completed working evidence is optional.
+The Historical Snapshot preserves the family's completed review in private version history.\
+It is not another application or ledger.\
+Clear completed `output/` contents **only before the first CAS import of each fresh annual sequence**.\
+The clearance includes hidden files.\
+Never clear it between applications, review turns or retries.\
+A private copy of completed working evidence is optional.
 
-**Restart after interruption:** Formation can be computationally expensive,\
-so completed valid calculations can be reused within the same run.\
+**Restart after interruption:** Formation can be computationally expensive.\
+Completed valid calculations can be reused within the same run.\
 Each Composition is computed in an isolated worker job.\
-Its completion marker is published only after its evidence;\
-on restart, truncated or incompatible work must be recomputed.\
+Its completion marker is published only after all its evidence.\
+On restart, truncated or incompatible work must be recomputed.\
 Preserve checkpoint seams and deterministic equality across worker counts.\
-Cheap Purpose capital projections are recomputed in memory; no redundant snapshot file.\
-Changed date, normalized NAV universe or history invalidates reuse.\
+Cheap Purpose capital projections are recomputed in memory without a redundant snapshot file.
+
+A changed date, normalized NAV universe or history invalidates reuse.\
 MISSION and trajectory digests bind stable Purpose inputs, excluding runtime metadata.\
 FINAL checkpoints bind date/horizon, survivor and fingerprint bytes, bootstrap options and output hashes.\
-Whole-family FINAL publication binds current source evidence and local FINAL/Achievability hashes;\
-partial research cannot authorize annual staging. The full family publication drops closed Purpose rows.
+Whole-family FINAL publication binds current source evidence and local FINAL/Achievability hashes.\
+Partial research cannot authorize annual staging.\
+The full family publication drops closed Purpose rows.
 
-Atomic single-file publishing (shared `core/persistence.py`) and completion-marker-last ordering do not make multi-file publication atomic.\
-Only one operator/writer at a time. A changed or stale review must be regenerated, not bypassed.\
-Prior order lineage cannot be overwritten with a differing nonempty proposal\
-until deliberately archived/retired; exact replay preserves execution evidence.
+Shared `core/persistence.py` supports atomic single-file publishing.\
+Completion markers are written last, but multi-file publication is still not atomic.\
+Only one operator or writer may work at a time.\
+A changed or stale review must be regenerated, not bypassed.\
+Deliberately archive or retire prior order lineage before overwriting it with a differing nonempty proposal.\
+Exact replay preserves execution evidence.
 
 **Known boundaries and limitations:**
 
-- CAS and staging multi-file crash recovery require coherent backup/manual recovery.\
-  Reusable workspace input identity is not a content inventory of every intermediate sidecar.
-- Partial aggregate cross-order redemptions or combined purchases can be ambiguous; require explicit reconciliation.\
-  There is no automatic cash ledger, historical Purpose attribution reconstruction, restore-by-turn or closure optimizer.
-- Purchase rules are human-maintained and cover amount constraints only.\
-  Current tax-law correctness, exit costs, bank proceeds, AMC acceptance and full family performance\
-  are not established by the model or CI. Do not invent missing facts.
-- LPS/LFS/LTS remain separate responsibility boundaries; introduce neither a new framework\
-  nor wider schemas just to reduce file count.\
+- CAS and staging multi-file crash recovery require manual recovery from a coherent backup.\
+  Reusable workspace input identity does not inventory the contents of every intermediate sidecar.
+- Partial aggregate cross-order redemptions or combined purchases can be ambiguous and require explicit reconciliation.\
+  There is no automatic cash ledger or reconstruction of historical Purpose attribution.\
+  There is no automatic restore-by-turn mechanism or closure optimizer.
+- The family maintains the purchase rules, which cover amount constraints only.\
+  The model and CI do not establish current tax-law correctness or actual exit costs.\
+  They do not establish bank proceeds, AMC acceptance or full family performance.\
+  Do not invent missing facts.
+- LPS, LFS and LTS retain separate responsibility boundaries.\
+  Do not introduce a new framework or wider schemas just to reduce file count.\
   Add complexity only for a proven functional or operational need.
 
 ## 6. Verification
 
-A maintainer can verify the implemented contracts using `python -m pytest -q` from the repository root.\
-Component tests cover scientific calculations, evidence validation, allocation, persistence and reconciliation;\
-system scenarios exercise complete annual and subsequent observation flows.\
-System acceptance uses isolated synthetic workspaces and actual CLI processes, with synthetic NAVs\
-and normalized CAS events; it neither copies real family data nor submits trades.
+Verify the implemented contracts using `python -m pytest -q` from the repository root.\
+Component tests cover scientific calculations, evidence validation, allocation, persistence and reconciliation.\
+System scenarios exercise complete annual and subsequent observation flows.\
+System acceptance uses isolated synthetic workspaces, actual CLI processes, synthetic NAVs and normalized CAS events.\
+It neither copies real family data nor submits trades.
 
 | Case | Required outcome |
 |---|---|
@@ -675,8 +746,8 @@ and normalized CAS events; it neither copies real family data nor submits trades
 | SYS-20 | New annual NAV/actual consumption determines real CURRENT; stale analytical/review evidence rejected. |
 | SYS-21 | Human closes a fulfilled Purpose only through residual corpus and SIP redistribution. |
 | SYS-22 | Preserve old order lineage before replacement; accepted retained attribution leaves Transactions unchanged. |
-| SYS-23 | Remove closed Purpose only after allocation is resolved; new FINAL excludes it; old committed review cannot authorize a new plan. |
-| SYS-24 | Delete prior completed output including hidden files before next CAS; all durable file hashes survive, next annual cycle and closure succeed without restoring output. |
+| SYS-23 | Remove a closed Purpose only after its allocation is resolved. New FINAL excludes it. Old committed review cannot authorize a new plan. |
+| SYS-24 | Delete prior completed output, including hidden files, before the next CAS. All durable file hashes survive. The next annual cycle and closure succeed without restoring output. |
 
 System scenario sources: [annual lifecycle](../python/tests/system/test_annual_lifecycle.py), [comparative/recovery](../python/tests/system/test_comparative_recovery.py), [factual safety](../python/tests/system/test_factual_safety.py), [annual continuity](../python/tests/system/test_annual_continuity.py).\
 Controlled write/interruption tests are not simulations of every OS/storage failure.\
@@ -689,12 +760,14 @@ python -m pip install -e ".[test]" psutil
 python python/tests/system/benchmark_lfs.py --report /tmp/lfs-benchmark.json
 ```
 
-Measures cold one-/two-worker, warm full and MISSION resume time, sampled process-tree RSS and disk footprint,\
-with identical scientific output checks and zero new fingerprints in the warm full run.\
-Small synthetic cases are not a real-family capacity promise;\
-summed process memory may count shared pages more than once.\
-Measure actual private workloads before optimizing. Any failure is a finding,\
-not a reason to revise an expected financial result just to make CI green.
+The benchmark measures cold one-/two-worker, warm full and MISSION resume time.\
+It records sampled process-tree RSS and disk footprint.\
+It checks identical scientific outputs and zero new fingerprints in the warm full run.\
+Small synthetic cases are not a real-family capacity promise.\
+Summed process memory may count shared pages more than once.\
+Measure actual private workloads before optimizing.\
+Treat any failure as a finding.\
+Do not revise an expected financial result just to make CI green.
 
 ---
 
