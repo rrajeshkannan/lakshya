@@ -78,7 +78,7 @@ def test_annual_terminal_output_retains_operator_signals(tmp_path):
     for marker in ("Lot locks applied: True", "Purchase preflight:",
                    "Proposals are not execution approvals",
                    "execution_playbook.csv", "tax_preflight_report.txt",
-                   "TOTAL ADVANCE TAX TO EARMARK", "LTS review manifest SHA-256:"):
+                   "TOTAL CONDITIONAL EQUITY TAX ESTIMATE", "LTS review manifest SHA-256:"):
         assert marker in output
     assert (root / "data/lts/tax_preflight_report.txt").is_file()
 
@@ -101,7 +101,7 @@ def test_annual_terminal_output_retains_operator_signals(tmp_path):
     assert output[output.index("Accomplished:"):].strip() in journal
     assert journal.count("Runner: purpose_staging") == 5
     assert "[TEAM]" not in journal
-    assert "TOTAL ADVANCE TAX TO EARMARK" not in journal
+    assert "TOTAL CONDITIONAL EQUITY TAX ESTIMATE" not in journal
     assert "Traceback" not in journal
     assert not (root / "data/annual_run.log").exists()
 

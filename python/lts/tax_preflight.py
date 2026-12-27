@@ -1,8 +1,7 @@
-"""Advance-tax estimate for the cascade redemption book.
+"""Conditional equity-tax planning scenario for the proposed redemption book.
 
-Cost is the FIFO acquisition amount on lots the lock rules leave sellable.
-The seller is the source investor. Section 112A's ₹1,25,000 exemption and
-the 12.5% rate are applied to that investor's realized gain.
+Use historical FIFO acquisition amounts on sellable lots, by source investor.
+Other assets are reported separately; Lakshya is not a tax assessment engine.
 """
 
 from __future__ import annotations
@@ -36,14 +35,20 @@ class InvestorTax:
     investor: str
     proceeds: Decimal
     cost: Decimal
+    other_proceeds: Decimal = ZERO
+    other_cost: Decimal = ZERO
 
     @property
     def gain(self) -> Decimal:
         return self.proceeds - self.cost
 
     @property
+    def equity_gain(self) -> Decimal:
+        return self.gain - (self.other_proceeds - self.other_cost)
+
+    @property
     def taxable(self) -> Decimal:
-        excess = self.gain - EXEMPTION
+        excess = self.equity_gain - EXEMPTION
         return excess if excess > ZERO else ZERO
 
     @property
@@ -154,6 +159,8 @@ def investor_tax_from_slices(
     transactions = read_transactions(transactions_path)
     proceeds = {name: ZERO for name in INVESTORS}
     cost = {name: ZERO for name in INVESTORS}
+    other_proceeds = defaultdict(lambda: ZERO)
+    other_cost = defaultdict(lambda: ZERO)
     for (investor, folio, isin), totals in holdings.items():
         if totals["redeemed_units"] <= ZERO:
             continue
@@ -170,61 +177,73 @@ def investor_tax_from_slices(
             as_of=as_of,
         )
         proceeds[investor] += totals["proceeds"]
-        cost[investor] += _redeem_cost(
+        acquisition_cost = _redeem_cost(
             lots,
             holding_units=totals["units"],
             redeemed_units=totals["redeemed_units"],
             as_of=as_of,
             classification=classification,
         )
+        cost[investor] += acquisition_cost
+        # Analytical asset classification is not proof of tax eligibility.
+        # Never let a debt or other non-equity gain consume the equity allowance.
+        if classification.asset_class.strip().lower() != "equity":
+            other_proceeds[investor] += totals["proceeds"]
+            other_cost[investor] += acquisition_cost
     names = list(INVESTORS) + sorted(set(proceeds) - set(INVESTORS))
     return tuple(
-        InvestorTax(investor=name, proceeds=proceeds.get(name, ZERO), cost=cost.get(name, ZERO))
+        InvestorTax(name, proceeds[name], cost[name], other_proceeds[name], other_cost[name])
         for name in names
     )
 
 
-def render_tax_preflight(results: tuple[InvestorTax, ...]) -> str:
-    """Render the FY 2026-27 advance-tax sheet."""
-    labels = (
-        "Gross Redemption Proceeds:",
-        "Total Cost of Acquisition:",
-        "Total Realized LTCG:",
-        "Annual Exemption (112A):",
-        "Net Taxable LTCG:",
-        "TAX PAYABLE (@ 12.5%):",
-    )
-    width = max(len(label) for label in labels)
+def render_tax_preflight(results: tuple[InvestorTax, ...], *, as_of: date) -> str:
+    """Describe planned gains and a conditional equity-only reference scenario."""
+    year = as_of.year if as_of.month >= 4 else as_of.year - 1
     lines = [
         RULE,
-        "               LTS PRE-FLIGHT ADVANCE TAX REPORT (FY 2026-27)",
+        f"LTS TAX PREFLIGHT — FY {year}-{(year + 1) % 100:02d}",
+        f"Plan observation date: {as_of.isoformat()} (not execution date)",
         RULE,
+        f"Reference scenario (FY 2026-27): {LTCG_RATE * 100:g}% on qualifying equity long-term gains",
+        f"above {format_inr(EXEMPTION)} per investor, assuming the full allowance remains.",
+        "Confirm the applicable tax year, classification and rates before use.",
+        "The reference parameters are not automatically updated for later years.",
         "",
     ]
     family_tax = ZERO
     for index, result in enumerate(results, start=1):
-        amounts = (
-            result.proceeds,
-            result.cost,
-            result.gain,
-            EXEMPTION,
-            result.taxable,
-            result.tax,
-        )
         lines.append(f"--- INVESTOR {index}: {result.investor.upper()} ---")
-        for label, amount in zip(labels, amounts, strict=True):
-            rendered = f" {label:<{width}} {format_inr(amount)}"
-            if label.startswith("TAX PAYABLE"):
-                rendered += " [Earmark for March 15 Advance Tax]"
-            lines.append(rendered)
-            if label == "Total Realized LTCG:":
-                lines.append(" " + "-" * 50)
+        amounts = (
+            ("Planned gross redemption", result.proceeds),
+            ("Historical FIFO acquisition cost", result.cost),
+            ("Estimated gain/loss (all funds)", result.gain),
+            ("Equity redemption proceeds", result.proceeds - result.other_proceeds),
+            ("Equity acquisition cost", result.cost - result.other_cost),
+            ("Equity gain/loss", result.equity_gain),
+            ("Debt/other redemption proceeds", result.other_proceeds),
+            ("Debt/other acquisition cost", result.other_cost),
+            ("Debt/other gain/loss", result.other_proceeds - result.other_cost),
+            ("Conditional equity tax estimate", result.tax),
+        )
+        for label, amount in amounts:
+            lines.append(f" {label:<34} {format_inr(amount)}")
+        if result.other_proceeds or result.other_cost:
+            lines.append(" REVIEW_REQUIRED: debt/other tax is not estimated.")
         lines.append("")
         family_tax += result.tax
     lines.extend([
         RULE,
-        f" TOTAL ADVANCE TAX TO EARMARK ACROSS FAMILY: {format_inr(family_tax)}",
+        f" TOTAL CONDITIONAL EQUITY TAX ESTIMATE: {format_inr(family_tax)}",
+        " This is not total tax liability or an advance-tax payment instruction.",
         RULE,
+        " REVIEW_REQUIRED before execution:",
+        " - Confirm remaining annual allowance and all taxpayer-level gains/losses.",
+        " - Confirm tax eligibility and actual sale date, proceeds and costs.",
+        " - Historical FIFO cost excludes grandfathering (pre-February 2018)",
+        "   and other tax-basis adjustments.",
+        " - Estimate excludes exit costs, surcharge, cess and other income effects.",
+        " - Obtain separate tax estimates for debt/other redemptions.",
         "",
     ])
     return "\n".join(lines)
@@ -238,7 +257,7 @@ def write_tax_preflight_report(
     as_of: date,
     destination: Path,
 ) -> tuple[Path, str]:
-    """Read cascade slices and write the advance-tax report."""
+    """Read cascade slices and write the conditional tax planning report."""
     with slices_path.open(newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     text = render_tax_preflight(investor_tax_from_slices(
@@ -246,7 +265,7 @@ def write_tax_preflight_report(
         transactions_path=transactions_path,
         fund_scope_path=fund_scope_path,
         as_of=as_of,
-    ))
+    ), as_of=as_of)
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(destination.suffix + ".tmp")
     temporary.write_text(text, encoding="utf-8")

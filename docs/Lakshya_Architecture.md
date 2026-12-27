@@ -622,8 +622,11 @@ Recheck actual proceeds and constraints at execution.
 
 LTS saves the structured tax estimate durably for the family's tax planning.
 It remains available even after working files are cleared.
-The estimate currently uses fixed FY 2026–27 labels and assumptions.
-It establishes neither actual tax liability nor the applicable law for a subsequent year.
+The financial year follows the observation date.
+Historical FIFO acquisition costs and estimated gains are separated by investor and asset class.
+The equity-only reference scenario assumes the full annual allowance and a fixed rate.
+Debt/other tax and tax-specific cost adjustments require independent review.
+It establishes neither actual tax liability nor applicable law for the execution year.
 
 **When does the plan become reality?**
 LTS publishes proposals, not trades or actual holdings.
