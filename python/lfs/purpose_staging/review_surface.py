@@ -160,8 +160,11 @@ def refresh_review_surface(as_of: str, *, data_dir: Path = DATA_DIR, normalize_s
                 monthly_contribution=monthly,
                 horizon_years=int(horizon),
             )
-            required = required_annual_return(purpose)
-            if required is not None:
+            required = required_annual_return(purpose, allow_unfunded=True)
+            if purpose.is_unfunded:
+                status = "unfunded"
+                terrain = "positive target has no capital or monthly funding"
+            elif required is not None:
                 required_text = f"{required:.10f}"
                 if upper is not None:
                     terrain = "observed terrain demonstrated by selected FINAL formation"

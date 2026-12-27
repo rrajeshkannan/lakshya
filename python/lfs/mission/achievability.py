@@ -27,11 +27,12 @@ def _future_value(
     return existing + contributions
 
 
-def required_annual_return(purpose: Purpose) -> float | None:
+def required_annual_return(purpose: Purpose, *, allow_unfunded: bool = False) -> float | None:
     """Calculate the annualised return required by a targeted Purpose.
 
     This is a requirement calculation only; it does not forecast future
-    investment returns.
+    investment returns. Only intermediate staging may represent an unfunded
+    positive target without a finite required return.
     """
     target = purpose.desired_target
     horizon_years = purpose.horizon_years
@@ -52,7 +53,9 @@ def required_annual_return(purpose: Purpose) -> float | None:
     if _future_value(purpose.capital, contribution, 0.0, months) >= target:
         return 0.0
 
-    if purpose.capital == 0 and contribution == 0:
+    if purpose.is_unfunded:
+        if allow_unfunded:
+            return None
         raise ValueError(f"Purpose {purpose.name} has a positive target but no initial capital or monthly funding; declare funding before formation.")
 
     low = -0.999999

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from core.hashing import sha256_file
 from lfs.purpose_staging.review_surface import refresh_review_surface, write_review_delta
-from lfs.purpose_staging.staging import DATA_DIR, commit_staging, initialize_staging, run_turn
+from lfs.purpose_staging.staging import DATA_DIR, _validate_review_sources, commit_staging, initialize_staging, run_turn
 from lfs.purpose_staging.staging_history import snapshot_current_staging, write_turn_template
 
 
@@ -115,6 +115,7 @@ def main(argv: list[str] | None = None, *, data_dir: Path = DATA_DIR) -> None:
                  additional_monthly_sip=args.additional_monthly_sip)
         _publish_review(args.as_of, data_dir)
     elif args.command == "review":
+        _validate_review_sources(data_dir, _state(directory), args.as_of)
         _publish_review(args.as_of, data_dir)
     else:
         _publish_review(args.as_of, data_dir)

@@ -501,10 +501,13 @@ Rounding to paise is deterministic and retains the total.
 
 After every turn, Achievability is recalculated against the revised capital and SIP.
 It uses the same FINAL.
+A positive finite target may temporarily have no capital or monthly SIP during staging.
+Its status is unfunded; a required return cannot be calculated until funding returns.
 Completed turns remain in the current working history.
 Changes of mind are handled through another release/acquisition turn.
 
 COMMIT requires both pools to be empty and the family's explicit approval.
+Positive finite targets must have capital or planned monthly funding before commitment.
 Until then, the review is working state, not an instruction to LTS.
 
 `reviewed_capital.json` preserves exact TARGET amounts using the LPS valuation residual policy.
@@ -691,6 +694,8 @@ A changed date, normalized NAV universe or history invalidates reuse.
 MISSION and trajectory digests bind stable Purpose inputs, excluding runtime metadata.
 FINAL checkpoints bind date/horizon, survivor and fingerprint bytes, bootstrap options and output hashes.
 Whole-family FINAL publication binds current source evidence and local FINAL/Achievability hashes.
+It also binds normalized Fund scope and all admitted historical NAV evidence through T.
+The durable reviewed capital publication carries this source provenance through LTS.
 Partial research cannot authorize annual staging.
 The full family publication drops closed Purpose rows.
 

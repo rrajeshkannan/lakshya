@@ -29,7 +29,13 @@ class Purpose:
     @property
     def has_achievability(self) -> bool:
         """Whether this Purpose has a finite target-based achievability gate."""
-        return self.desired_target is not None and self.monthly_contribution is not None and self.horizon_years is not None
+        return self.desired_target is not None and self.horizon_years is not None
+
+    @property
+    def is_unfunded(self) -> bool:
+        """A positive finite target with neither capital nor monthly funding."""
+        return (self.has_achievability and self.desired_target > 0
+                and self.capital == 0 and (self.monthly_contribution or 0) == 0)
 
     @property
     def trajectory_horizon_years(self) -> int:
