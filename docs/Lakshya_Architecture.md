@@ -572,6 +572,10 @@ The lot model restricts Equity Linked Savings Scheme (ELSS) units before their t
 It restricts non-ELSS equity through 365 days under family policy.
 That family policy is not a statutory prohibition.
 Do not skip restrictions when the production ledger is missing or inconsistent.
+Materialize locked and unlocked units separately at three-decimal execution precision.
+Never transfer a rounding residual from locked units to executable redemptions.
+Reject holdings that cannot be represented exactly at that precision.
+Validate executable redemptions against unlocked lots before writing the plan.
 
 **Who holds the proposed allocation?**
 Retained holdings keep their Investor/Folio/ISIN.
@@ -583,6 +587,7 @@ Monthly SIP uses the original FINAL weights, independent of immediate cascade ad
 
 A new investment reuses a folio only if dedicated to the same Investor/Purpose/ISIN.
 The folio must remain compatible with planned attribution.
+Redemption proceeds, new lump sums and monthly SIP apply the same destination rule.
 Otherwise the plan uses a placeholder: `NEW_FOLIO_<INVESTOR>_<PURPOSE>_<ISIN_SUFFIX>`.
 It remains a placeholder until LPS observes an actual folio.
 This preserves Purpose-specific acquisition chronology and avoids unnecessary physical trades.
