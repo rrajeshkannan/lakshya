@@ -341,7 +341,7 @@ Physical units and transactions remain unchanged.
 flowchart TD
     D[("Scope, NAV history, Purpose intent and observed book<br/>[Store: data/]")]
     subgraph F["Formation [Python CLI]"]
-        I["Prepare inputs at T<br/>[Python]<br/>run_input_stage, LPS purpose_capital"]
+        I["Prepare inputs at T<br/>[Python]<br/>resilient_pipeline, LPS purpose_capital"]
         A["FUND and TEAM<br/>[Python, NumPy, pandas]<br/>mission/team_analysis"]
         B["COMPOSITION and GLOBAL<br/>[Python process pool]<br/>composition_evidence_stage, global_composition_stage"]
         C["MISSION and trajectories<br/>[Python process pool]<br/>mission_purpose_worker, trajectory_stage"]
