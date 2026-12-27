@@ -26,6 +26,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Collection
 from .trajectory_execution_stage import (
     TrajectoryExecutionDeps,
     TrajectoryExecutionStage,
@@ -164,12 +165,12 @@ def _input_hash(path: Path) -> str:
     return sha256_file(path)
 
 
-def _prepare_purpose_inputs(formation_as_of: date) -> tuple[list[Purpose], dict]:
+def _prepare_purpose_inputs(formation_as_of: date, *, scope_isins: Collection[str] | None = None) -> tuple[list[Purpose], dict]:
     """Consume the LPS projection in memory; freeze only run provenance."""
     intent_hash = _input_hash(PURPOSES_PATH)
     observation = observe_purpose_capital(
         formation_as_of, positions_path=CURRENT_POSITIONS_PATH,
-        transactions_path=TRANSACTIONS_PATH, nav_dir=NAV_DIR,
+        transactions_path=TRANSACTIONS_PATH, nav_dir=NAV_DIR, scope_isins=scope_isins,
     )
     purposes = load_purposes(
         formation_as_of, purposes_path=PURPOSES_PATH,
@@ -552,6 +553,12 @@ def run(
     _detail(f"RUN_START run_id={run_id} as_of={valuation_date.date()} mode={resume_from or 'full'} workers={workers or 'auto'} log={LOG_PATH} manifest={MANIFEST_PATH}")
 
     scope_rows, funds = load_analytical_scope(DATA_DIR / "lps" / "funds_in_scope.csv")
+    # Check the entire scope against the observed holdings before expensive analysis.
+    # All held capital remains part of the Purpose projection, even if ineligible.
+    purposes, provenance = _prepare_purpose_inputs(
+        valuation_date.date(), scope_isins={row["isin"] for row in scope_rows},
+    )
+    _log(f"Fund scope: {len(funds)} Formation-eligible; {len(scope_rows) - len(funds)} excluded; active holdings covered")
     histories = load_fund_histories(
         funds,
         nav_dir=NAV_DIR,
@@ -563,7 +570,6 @@ def run(
                                               as_of=valuation_date.date().isoformat(), resume=resume_from is not None,
                                               scope_rows=scope_rows)
     _RUN_MANIFEST["analytical_inputs"] = analytical
-    purposes, provenance = _prepare_purpose_inputs(valuation_date.date())
     _RUN_MANIFEST["purpose_inputs"] = provenance
     _write_manifest()
     if purpose_names is not None:
