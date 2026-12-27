@@ -84,7 +84,6 @@ class FormationWorkspace:
             if as_of is None:
                 raise ValueError("A stage checkpoint requires an explicit observation date.")
             count = write_csv_checkpoint(path, rows, stage=stage, as_of=as_of, inputs=inputs)
-        log(f"  wrote {path.relative_to(self.project_root)} ({count} rows)")
         self.detail(
             f"CHECKPOINT_WRITTEN path={path.relative_to(self.project_root)} rows={count}"
             + (f" stage={stage}" if stage else "")

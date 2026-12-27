@@ -1,0 +1,66 @@
+"""Runner output should summarize progress and decisions, not mirror artifacts."""
+from test_annual_lifecycle import AS_OF, HEADER, cli, formation, payload, rows, seed
+
+
+def test_annual_terminal_output_retains_operator_signals(tmp_path):
+    root = tmp_path / "operator_output"
+    seed(root)
+    output = formation(root)
+    for marker in ("Fund scope:", "Inputs ready:", "[TEAM]", "[COMPOSITION]",
+                   "[GLOBAL]", "[MISSION]", "[TRAJECTORY]",
+                   "FINAL Education: winner=", "FINAL Retirement: winner=",
+                   "data/lfs/purpose_summaries.csv", "data/lfs/manifest.json"):
+        assert marker in output
+    assert "NAV 1/2:" not in output
+    assert "wrote output/" not in output
+    assert "final_Education_axes.csv" not in output
+    assert "RESUME DONE" not in output
+    detail = (root / "output/.runtime/trajectory_pipeline.log").read_text()
+    assert "NAV_READY isin=X" in detail
+    assert "CHECKPOINT_WRITTEN path=output/stages/" in detail
+    assert (root / "output/goals/Education/final_Education_axes.csv").is_file()
+
+    output = cli(root, "lfs.review_runner", "init", "--as-of", AS_OF)
+    assert "Working revision: 0" in output
+    assert "Capital pool:" in output
+    assert "Monthly SIP pool:" in output
+    assert "Next turn input:" in output
+
+    turn = root / "turn.csv"
+    turn.write_text(HEADER + "Education,8000,50,,\n")
+    output = cli(root, "lfs.review_runner", "turn", "--as-of", AS_OF, "--input", turn)
+    assert "Capital pool: 2000.0" in output
+    cli(root, "lfs.review_runner", "commit", "--as-of", AS_OF,
+        error="common-pool balances remain")
+    turn.write_text(HEADER + "Retirement,,,100,100\n")
+    cli(root, "lfs.review_runner", "turn", "--as-of", AS_OF, "--input", turn,
+        "--additional-capital", "2000", "--additional-monthly-sip", "100")
+    output = cli(root, "lfs.review_runner", "commit", "--as-of", AS_OF)
+    assert f"Purpose Staging committed for {AS_OF}" in output
+    assert "reviewed_capital.json" in output
+    assert "Next turn input:" not in output
+    assert payload(root / "data/lfs/reviewed_capital.json")["status"] == "COMMITTED"
+
+    output = cli(root, "lts.runner", "--as-of", AS_OF)
+    playbook = rows(root / "data/lts/execution_playbook.csv")
+    assert len(playbook) > 1
+    assert output.count("HOLDING Appanna | Y1 | Y |") == 1
+    assert "100.000 units | 100.000000% of the folio" in output
+    assert f"Redemption orders: {len(playbook)}" in output
+    assert "ORD-001 |" not in output
+    assert "LTS runner topology" not in output
+    assert "STCG and ELSS tax-lock inspection" not in output
+    for marker in ("Lot locks applied: True", "Purchase preflight:",
+                   "Proposals are not execution approvals",
+                   "execution_playbook.csv", "tax_preflight_report.txt",
+                   "TOTAL ADVANCE TAX TO EARMARK", "LTS review manifest SHA-256:"):
+        assert marker in output
+    assert (root / "data/lts/tax_preflight_report.txt").is_file()
+
+
+def test_empty_redemption_summary_is_explicit():
+    from lts.execution_playbook import format_redemption_summary
+
+    assert format_redemption_summary([]) == (
+        "No unit-based redemption orders.\nRedemption orders: 0"
+    )

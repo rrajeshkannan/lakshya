@@ -290,7 +290,6 @@ def _observe_persisted_mission_outputs(purposes, funds_by_isin, *, max_workers) 
                 _detail(f"TRAJECTORY_FAILED purpose={purpose_name} error={exc!r}")
                 _manifest_update("trajectory", "failed", failed_purpose=purpose_name, error=repr(exc))
                 raise
-    _log("RESUME DONE")
     _detail("TRAJECTORY_STAGE_COMPLETE")
     _manifest_update("trajectory", "complete", purposes=len(jobs))
 
@@ -320,15 +319,12 @@ def _run_full(*, funds, histories, purposes, funds_by_isin, workers) -> None:
     _detail(
         f"HISTORICAL_NAV_ASSERTION as_of={as_of} histories={len(histories)} status=passed"
     )
-    _log("[1/7] Loading admitted funds")
-    _log(f"  admitted funds: {len(funds)}")
     _detail(f"STAGE_1_COMPLETE admitted_funds={len(funds)}")
     _manifest_update("admitted_funds", "complete", count=len(funds))
-    _log("[2/7] Loading persisted NAV evidence")
-    _log("[3/7] Loading Purpose inputs")
+    _log(f"Inputs ready: {len(funds)} funds, {len(purposes)} Purposes")
     _detail(f"STAGE_2_3_COMPLETE nav_funds={len(histories)} purposes={len(purposes)}")
     _manifest_update("inputs", "complete", nav_funds=len(histories), purposes=len(purposes))
-    _log("[4/7] Running TEAM pipeline")
+    _log("[TEAM] Comparing funds and Teams")
     stage_started = time.perf_counter()
     _detail("TEAM_STAGE_START")
     _manifest_update("team", "running")
@@ -344,11 +340,11 @@ def _run_full(*, funds, histories, purposes, funds_by_isin, workers) -> None:
     _manifest_update("team", "complete", survivors=len(teams), elapsed_seconds=round(team_elapsed, 3))
     workspace.write_rows(team_survivors_path(output_dir), [{"team": "|".join(member.isin for member in team.members), "members": len(team.members)} for team in teams])
 
-    _log("[5/7] Generating and persisting Composition fingerprints")
+    _log("[COMPOSITION] Generating Composition evidence")
     expected_total = write_candidates(teams, workspace)
     persist_evidence(teams, histories, workspace, max_workers=workers, manifest_update=_manifest_update)
 
-    _log("[6/7] Applying existing MISSION gates")
+    _log("[GLOBAL] Comparing Compositions")
     stage_started = time.perf_counter()
     inputs = global_inputs(workspace)
     global_path = global_survivors_path(output_dir)
@@ -369,7 +365,7 @@ def _run_full(*, funds, histories, purposes, funds_by_isin, workers) -> None:
         _manifest_update("global_frontier", "complete", candidates=expected_total, survivors=len(global_survivors), elapsed_seconds=round(global_elapsed, 3), reused=False)
 
     _run_mission_from_global(purposes, funds_by_isin, max_workers=workers, skip_existing=False)
-    _log("[7/7] Observing Purpose trajectories")
+    _log("[TRAJECTORY] Observing Purpose trajectories")
     _observe_persisted_mission_outputs(purposes, funds_by_isin, max_workers=workers)
     workspace.write_rows(pipeline_summary_path(output_dir), [
         {"stage": "admissible_funds", "count": len(funds)},
@@ -377,7 +373,7 @@ def _run_full(*, funds, histories, purposes, funds_by_isin, workers) -> None:
         {"stage": "composition_candidates", "count": expected_total},
         {"stage": "global_composition_frontier", "count": len(global_survivors)},
     ])
-    _log("DONE")
+    _log("MISSION and trajectory evidence complete")
     _detail("RUN_COMPLETE")
 
 

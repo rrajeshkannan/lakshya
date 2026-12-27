@@ -36,7 +36,6 @@ def write_candidates(teams, workspace: FormationWorkspace) -> int:
             )
             count += 1
     temporary.replace(path)
-    log(f"  wrote {path.relative_to(workspace.project_root)} ({count} rows)")
     workspace.detail(f"COMPOSITION_CANDIDATES_WRITTEN path={path.relative_to(workspace.project_root)} rows={count}")
     return count
 

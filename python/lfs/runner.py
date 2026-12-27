@@ -174,8 +174,6 @@ def run_final_stage(
             f"FINAL {purpose.name}: winner={analysis.results.iloc[0]['composition']} "
             f"spokes={len(analysis.axes)} bootstrap={bootstrap_resamples}"
         )
-        for path in paths.values():
-            print(path.relative_to(PROJECT_ROOT))
 
 
 def main() -> None:

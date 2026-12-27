@@ -19,7 +19,7 @@ from lfs.purpose_staging.staging_history import (
 )
 
 
-def _publish_review(as_of: str, data_dir: Path) -> None:
+def _publish_review(as_of: str, data_dir: Path, *, show_summary: bool = True) -> None:
     directory = _directory(data_dir, as_of)
     state = _state(directory)
     if state.get("status") != "STAGING":
@@ -55,6 +55,9 @@ def _publish_review(as_of: str, data_dir: Path) -> None:
 
     if turn and pending.is_file() and sha256_file(pending) == state.get("last_turn_input_sha256"):
         pending.unlink()  # Exact input is now part of the immutable JSON.
+
+    if not show_summary:
+        return
 
     print(f"Working revision: {turn}")
     print(f"Capital pool: {state['pool_capital']}")
@@ -108,8 +111,11 @@ def main(argv: list[str] | None = None, *, data_dir: Path = DATA_DIR) -> None:
         _validate_review_sources(data_dir, _state(directory), args.as_of)
         _publish_review(args.as_of, data_dir)
     else:
-        _publish_review(args.as_of, data_dir)
-        print(commit_staging(args.as_of, data_dir=data_dir))
+        _publish_review(args.as_of, data_dir, show_summary=False)
+        intent = commit_staging(args.as_of, data_dir=data_dir)
+        print(f"Purpose Staging committed for {args.as_of}.")
+        print(f"Approved Purpose intent: {intent}")
+        print(f"Reviewed TARGET: {data_dir / 'lfs' / 'reviewed_capital.json'}")
 
 
 if __name__ == "__main__":

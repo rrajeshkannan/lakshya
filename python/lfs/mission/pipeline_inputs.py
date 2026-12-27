@@ -38,8 +38,6 @@ def load_fund_histories(
     for index, fund in enumerate(funds, start=1):
         isin = str(fund.isin)
         path = nav_dir / f"{isin}.json"
-        if log is not None:
-            log(f"  NAV {index}/{len(funds)}: {isin}")
         if detail is not None:
             detail(
                 f"NAV_LOAD_START index={index} total={len(funds)} "
@@ -62,6 +60,8 @@ def load_fund_histories(
         if detail is not None:
             detail(f"NAV_READY isin={isin} rows={len(histories[isin])} as_of={as_of.date()}")
 
+    if log is not None:
+        log(f"NAV histories loaded: {len(histories)} funds")
     if detail is not None:
         detail(f"NAV_LOAD_COMPLETE funds={len(histories)} as_of={as_of.date()}")
     return histories
