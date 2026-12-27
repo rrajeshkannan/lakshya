@@ -39,8 +39,6 @@ from .team_analysis.composition_fingerprint_store import (
 )
 from .team_analysis.composition_frontier import global_composition_frontier
 from .team_analysis.run_team_pipeline import run_team_pipeline
-from .trajectory_jobs_stage import prepare_trajectory_jobs
-from .trajectory_purpose_worker import observe_purpose
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -153,10 +151,6 @@ def _mission_checkpoint_valid(purpose: Purpose) -> bool:
     )
 
 
-def _prepare_trajectory_jobs(purposes):
-    return prepare_trajectory_jobs(purposes, _workspace(), _as_of_string())
-
-
 def _materialize_missing_mission_evidence(identities: list[str], funds_by_isin) -> int:
     """Create missing compact MISSION evidence before parallel Purpose work."""
     missing = 0
@@ -263,37 +257,6 @@ def _run_mission_from_global(purposes, funds_by_isin, *, max_workers, skip_exist
     )
 
 
-def _observe_persisted_mission_outputs(purposes, funds_by_isin, *, max_workers) -> None:
-    jobs = _prepare_trajectory_jobs(purposes)
-    if not jobs:
-        _log("No persisted MISSION outputs require trajectory observation")
-        _detail("TRAJECTORY_STAGE_SKIPPED reason=no_jobs")
-        _manifest_update("trajectory", "complete", purposes=0)
-        return
-    _detail(f"TRAJECTORY_STAGE_START purposes={len(jobs)} workers={max_workers or 'auto'}")
-    _manifest_update("trajectory", "running", purposes=len(jobs))
-    as_of = _as_of_string()
-    workspace = _workspace()
-    with ProcessPoolExecutor(max_workers=max_workers) as executor:
-        futures = {
-            executor.submit(observe_purpose, purpose, identities, funds_by_isin, as_of, workspace): purpose.name
-            for purpose, identities in jobs
-        }
-        _detail(f"TRAJECTORY_WORKERS_READY submitted={len(futures)}")
-        for future in as_completed(futures):
-            purpose_name = futures[future]
-            try:
-                count, rows = future.result()
-                _log(f"  {purpose_name}: trajectory complete survivors={count} rows={rows}")
-                _detail(f"TRAJECTORY_WORKER_COMPLETE purpose={purpose_name} survivors={count} rows={rows}")
-            except Exception as exc:
-                _detail(f"TRAJECTORY_FAILED purpose={purpose_name} error={exc!r}")
-                _manifest_update("trajectory", "failed", failed_purpose=purpose_name, error=repr(exc))
-                raise
-    _detail("TRAJECTORY_STAGE_COMPLETE")
-    _manifest_update("trajectory", "complete", purposes=len(jobs))
-
-
 def _assert_histories_through_as_of(histories, as_of: str) -> None:
     """Fail closed if any historical LFS NAV input contains post-boundary data."""
     boundary = date.fromisoformat(as_of)
@@ -365,15 +328,13 @@ def _run_full(*, funds, histories, purposes, funds_by_isin, workers) -> None:
         _manifest_update("global_frontier", "complete", candidates=expected_total, survivors=len(global_survivors), elapsed_seconds=round(global_elapsed, 3), reused=False)
 
     _run_mission_from_global(purposes, funds_by_isin, max_workers=workers, skip_existing=False)
-    _log("[TRAJECTORY] Observing Purpose trajectories")
-    _observe_persisted_mission_outputs(purposes, funds_by_isin, max_workers=workers)
     workspace.write_rows(pipeline_summary_path(output_dir), [
         {"stage": "admissible_funds", "count": len(funds)},
         {"stage": "team_frontier", "count": len(teams)},
         {"stage": "composition_candidates", "count": expected_total},
         {"stage": "global_composition_frontier", "count": len(global_survivors)},
     ])
-    _log("MISSION and trajectory evidence complete")
+    _log("MISSION evidence complete")
     _detail("RUN_COMPLETE")
 
 
@@ -444,14 +405,13 @@ def run(
             raise ValueError("MISSION checkpoints are stale or absent; resume from global to recompute MISSION.")
         _log("[RESUME MISSION] Loading persisted Purpose checkpoints")
         _detail("RESUME_MISSION_START")
-        _observe_persisted_mission_outputs(purposes, funds_by_isin, max_workers=workers)
+        _manifest_update("mission", "complete", purposes=len(purposes), reused=True)
         _log("RESUME MISSION DONE")
         _detail("RESUME_MISSION_COMPLETE")
     elif resume_from == "global":
         _log("[RESUME GLOBAL] Loading persisted global Composition evidence")
         _detail("RESUME_GLOBAL_START")
         _run_mission_from_global(purposes, funds_by_isin, max_workers=workers, skip_existing=True)
-        _observe_persisted_mission_outputs(purposes, funds_by_isin, max_workers=workers)
         _log("RESUME GLOBAL DONE")
         _detail("RESUME_GLOBAL_COMPLETE")
     else:

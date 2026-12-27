@@ -344,7 +344,7 @@ flowchart TD
         I["Prepare inputs at T<br/>[Python]<br/>resilient_pipeline, LPS purpose_capital"]
         A["FUND and TEAM<br/>[Python, NumPy, pandas]<br/>mission/team_analysis"]
         B["COMPOSITION and GLOBAL<br/>[Python process pool]<br/>composition_evidence_stage, global_composition_stage"]
-        C["MISSION and trajectories<br/>[Python process pool]<br/>mission_purpose_worker, trajectory_purpose_worker"]
+        C["MISSION<br/>[Python process pool]<br/>mission_purpose_worker"]
         E["FINAL<br/>[Python, NumPy, pandas]<br/>final/compromise_programming"]
         P["Family FINAL publication<br/>[Python]<br/>final/archival, final/publication"]
         I -->|Admitted Funds and NAV histories| A
@@ -391,7 +391,7 @@ Neither lens predicts the future.
 | FUND | Which individual funds are worth combining? | Start from funds admitted by the family. Measure Elevation and Protection across 40 dimensions. Remove dominated candidates using Pareto comparison. Audit evidence explains the decision. |
 | TEAM | Which combinations of funds behave well together? | Form every unique single-fund, two-fund and three-fund Team of FUND survivors. Compute the native collective NAV and apply the same 40-dimension comparison. |
 | COMPOSITION / GLOBAL | How much should each member of a Team receive? | Test all positive weights in 5% steps. Teams of 1, 2 or 3 funds have 1, 19 or 171 candidates respectively. Store their measured behaviour (fingerprints) in working files. Retain the overall non-dominated frontier across all Teams. |
-| MISSION | Could the Composition support this particular goal? | For a dated goal, calculate the required return from its target and current capital. Include the explicit monthly contribution (including zero). Require the historically observed upper return to meet or exceed that required return. Then compare Protection only. Open-ended goals skip the return requirement. Additional trajectory analysis describes past behaviour but does not remove candidates. |
+| MISSION | Could the Composition support this particular goal? | For a dated goal, calculate the required return from its target and current capital. Include the explicit monthly contribution (including zero). Require the historically observed upper return to meet or exceed that required return. Then compare Protection only. Open-ended goals skip the return requirement. |
 | FINAL | Which remaining Composition offers the closest balance to the ideal? | Rank each metric relative to the candidates. Choose the mix closest to the ideal across the selected metrics. The combined distance determines the winner. No extra elimination or human preference weights. |
 
 For a finite Purpose, **Achievability** compares required annual return with observed historical growth.
@@ -712,7 +712,7 @@ Preserve checkpoint seams and deterministic equality across worker counts.
 Cheap Purpose capital projections are recomputed in memory without a redundant snapshot file.
 
 A changed date, normalized NAV universe or history invalidates reuse.
-MISSION and trajectory digests bind stable Purpose inputs, excluding runtime metadata.
+MISSION digests bind stable Purpose inputs, excluding runtime metadata.
 FINAL checkpoints bind date/horizon, survivor and fingerprint bytes, bootstrap options and output hashes.
 Whole-family FINAL publication binds current source evidence and local FINAL/Achievability hashes.
 It also binds the complete normalized Fund scope, including eligibility decisions.

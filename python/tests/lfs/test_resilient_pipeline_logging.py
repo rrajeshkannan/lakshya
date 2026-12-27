@@ -8,7 +8,7 @@ from lfs.mission import resilient_pipeline
 
 def test_macro_console_and_forensic_log_are_distinct(tmp_path, monkeypatch, capsys):
     output_dir = tmp_path / "output"
-    log_path = output_dir / "trajectory_pipeline.log"
+    log_path = output_dir / "formation_pipeline.log"
     monkeypatch.setattr(resilient_pipeline, "OUTPUT_DIR", output_dir)
     monkeypatch.setattr(resilient_pipeline, "LOG_PATH", log_path)
 
@@ -28,7 +28,7 @@ def test_macro_console_and_forensic_log_are_distinct(tmp_path, monkeypatch, caps
 
 def test_detail_is_flush_visible_for_live_tail(tmp_path, monkeypatch):
     output_dir = tmp_path / "output"
-    log_path = output_dir / "trajectory_pipeline.log"
+    log_path = output_dir / "formation_pipeline.log"
     monkeypatch.setattr(resilient_pipeline, "OUTPUT_DIR", output_dir)
     monkeypatch.setattr(resilient_pipeline, "LOG_PATH", log_path)
 
@@ -43,7 +43,7 @@ def test_run_manifest_is_atomic_and_records_stage_state(tmp_path, monkeypatch):
     manifest_path = output_dir / "pipeline_run_manifest.json"
     monkeypatch.setattr(resilient_pipeline, "OUTPUT_DIR", output_dir)
     monkeypatch.setattr(resilient_pipeline, "MANIFEST_PATH", manifest_path)
-    monkeypatch.setattr(resilient_pipeline, "LOG_PATH", output_dir / "trajectory_pipeline.log")
+    monkeypatch.setattr(resilient_pipeline, "LOG_PATH", output_dir / "formation_pipeline.log")
 
     monkeypatch.setattr(
         resilient_pipeline,

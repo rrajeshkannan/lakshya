@@ -9,7 +9,7 @@ def test_write_rows_uses_explicit_worker_as_of_without_manifest(tmp_path: Path, 
     output.mkdir()
     monkeypatch.setattr(pipeline, "PROJECT_ROOT", tmp_path)
     monkeypatch.setattr(pipeline, "OUTPUT_DIR", output)
-    monkeypatch.setattr(pipeline, "LOG_PATH", output / "trajectory_pipeline.log")
+    monkeypatch.setattr(pipeline, "LOG_PATH", output / "formation_pipeline.log")
     pipeline._RUN_MANIFEST = None
 
     captured = {}
@@ -44,7 +44,7 @@ def test_spawned_purpose_workers_use_explicit_workspace(tmp_path):
 
     from core.hashing import sha256_file
     from core.models import Fund
-    from lfs.layout import global_survivors_path, trajectory_observations_dir
+    from lfs.layout import global_survivors_path
     from lfs.mission.durable_stage_output import write_csv_checkpoint
     from lfs.mission.mission_purpose_worker import run_mission_purpose
     from lfs.mission.mission_stage import mission_checkpoint_valid
@@ -53,8 +53,6 @@ def test_spawned_purpose_workers_use_explicit_workspace(tmp_path):
     from lfs.mission.team_analysis.composition import Composition, composition_identity
     from lfs.mission.team_analysis.composition_fingerprint_store import persist_fingerprint
     from lfs.mission.team_analysis.team import Team
-    from lfs.mission.trajectory_purpose_worker import observe_purpose
-    from lfs.mission.trajectory_stage import trajectory_checkpoint_valid
 
     as_of = "2026-08-31"
     output = tmp_path / "custom-output"
@@ -102,17 +100,10 @@ def test_spawned_purpose_workers_use_explicit_workspace(tmp_path):
             run_mission_purpose, purpose, [identity], {"X": fund}, as_of, workspace,
         ).result(timeout=60)
         assert result == ("Retirement", 1, 1, 1)
-        result = executor.submit(
-            observe_purpose, purpose, [identity], {"X": fund}, as_of, workspace,
-        ).result(timeout=60)
-        assert result[0] == 1
-        assert result[1] > 0
 
     assert mission_checkpoint_valid(
         purpose, output_dir=output, as_of=as_of,
         purpose_inputs_sha256=workspace.purpose_inputs_sha256,
     )
-    assert trajectory_checkpoint_valid(purpose, output_dir=output, as_of=as_of)
-    assert (trajectory_observations_dir(output) / "Retirement.csv").is_file()
-    assert "TRAJECTORY_PURPOSE_COMPLETE" in workspace.log_path.read_text()
+    assert "MISSION_PURPOSE_COMPLETE" in workspace.log_path.read_text()
     assert workspace.manifest_path.read_bytes() == manifest_before

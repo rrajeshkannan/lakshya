@@ -18,7 +18,7 @@ from .team_analysis.protection_frontier import protection_frontier
 
 def run_mission_purpose(purpose: Purpose, identities: list[str], funds_by_isin,
                         as_of: str, workspace: FormationWorkspace) -> tuple[str, int, int, int]:
-    if purpose.trajectory_horizon_years is None:
+    if purpose.analytical_horizon_years is None:
         return purpose.name, 0, 0, 0
 
     qualified: list[tuple[Any, Any]] = []
@@ -44,7 +44,7 @@ def run_mission_purpose(purpose: Purpose, identities: list[str], funds_by_isin,
             assessment.comparison_horizon_years
             if purpose.has_achievability
             else nearest_supported_horizon(
-                purpose.trajectory_horizon_years
+                purpose.analytical_horizon_years
             )
         )
         assessments.append(
