@@ -170,6 +170,12 @@ Open `output/purpose_staging/<AS_OF>/` (replace the date in the path). Focus on:
 | `purpose_review_latest.csv` | Read the whole-family capital, monthly contribution, selected Formation, required annual return and Achievability. |
 | `purpose_review_delta_latest.csv` | Read what changed since the previous turn. |
 | `simulation_input_latest.csv` | **Edit this file** to propose the next turn. Keep the header. |
+| `simulations/turn_000.json`, `turn_001.json`, … | Read-only history of the baseline and each completed turn. |
+
+Each JSON snapshot contains the submitted input, staged allocations and pool balances.
+It also contains Achievability, reconciliation and the review comparison.
+The latest review and input CSVs remain convenient for Excel.
+Never edit the JSON snapshots or other generated working files.
 
 Achievability compares required return with observed historical evidence.
 It does not promise that the goal will be achieved.
@@ -236,6 +242,15 @@ Use `review` to inspect the last completed turn before changing anything:
 ```bash
 python -m lfs.review_runner review --as-of "$AS_OF"
 ```
+
+If publication was interrupted, `review` completes the snapshot without replaying the turn.
+It can recreate missing review CSVs, but never restores financial working state.
+An internal pending input file is retained until its JSON snapshot is published.
+
+The previous release kept snapshots in individual turn directories.
+To continue such a workspace, use the previous release until its review completes.
+Alternatively, archive the old workspace and initialize a fresh review.
+Do not mix formats or delete an unfinished review.
 
 ## 5. Commit the family's approved funding
 

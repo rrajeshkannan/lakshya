@@ -4,6 +4,7 @@ import json
 import pytest
 
 from lfs.review_runner import main
+from lfs.purpose_staging.staging_history import PENDING_INPUT, load_snapshot
 
 AS_OF = "2026-09-06"
 
@@ -40,28 +41,35 @@ def _run(data, command, *args):
     main([command, "--as-of", AS_OF, *args], data_dir=data)
 
 
+def _history_rows(directory, turn, table):
+    return {row["purpose"]: row for row in load_snapshot(directory, turn)["tables"][table]["rows"]}
+
+
 def test_runner_preserves_multiple_turns_and_explains_changes(tmp_path):
     data, directory = _fixture(tmp_path)
     _run(data, "init")
-    initial = directory / "simulations" / "turn_000"
-    assert (initial / "purpose_review.csv").is_file()
+    initial = directory / "simulations" / "turn_000.json"
+    assert initial.is_file()
+    assert _history_rows(directory, 0, "purpose_review") == _rows(directory / "purpose_review_latest.csv")
     template = directory / "simulation_input_latest.csv"
     template.write_text("purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct\nA,80,5,,\n")
     first_input = template.read_bytes()
     _run(data, "turn", "--input", str(template))
-    first = directory / "simulations" / "turn_001"
-    assert (first / "simulation_input.csv").read_bytes() == first_input
-    delta = _rows(first / "purpose_review_delta.csv")
+    first = directory / "simulations" / "turn_001.json"
+    assert load_snapshot(directory, 1)["simulation_input"]["csv_text"].encode("utf-8") == first_input
+    assert not (directory / PENDING_INPUT).exists()
+    delta = _history_rows(directory, 1, "purpose_review_delta")
     assert delta["A"]["change_in_required_return"] == "increased"
     assert delta["B"]["change_in_required_return"] == "unchanged"
     assert delta["A"]["previous_capital"] == "100.00"
     assert delta["A"]["capital"] == "80.00"
-    previous = (first / "purpose_review.csv").read_bytes()
+    previous = first.read_bytes()
     template.write_text("purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct\nB,,,100,100\n")
     _run(data, "turn", "--input", str(template))
-    second = directory / "simulations" / "turn_002"
-    assert _rows(second / "purpose_review_delta.csv")["B"]["change_in_required_return"] == "decreased"
-    assert (first / "purpose_review.csv").read_bytes() == previous
+    second = directory / "simulations" / "turn_002.json"
+    assert second.is_file()
+    assert _history_rows(directory, 2, "purpose_review_delta")["B"]["change_in_required_return"] == "decreased"
+    assert first.read_bytes() == previous
     state = json.loads((directory / "staging_state.json").read_text())
     assert state["turn"] == 2 and state["pool_capital"] == 0 and state["pool_monthly_sip"] == 0
     assert (data / "lfs" / "purpose.csv").read_text().endswith("B,2036-01-01,2000,10\n")
@@ -101,7 +109,10 @@ def test_presentation_failure_recovers_without_replaying_financial_turn(tmp_path
     monkeypatch.setattr(review_runner, "refresh_review_surface", original)
     _run(data, "review")
     assert (directory / "staging_state.json").read_bytes() == before
-    assert (directory / "simulations" / "turn_001" / "simulation_input.csv").is_file()
+    assert load_snapshot(directory, 1)["simulation_input"]["csv_text"] == (
+        "purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct\nA,80,5,,\n"
+    )
+    assert not (directory / PENDING_INPUT).exists()
 
 
 
@@ -112,17 +123,15 @@ def test_compensating_turn_restores_earlier_allocation_without_erasing_history(t
     header = "purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct\n"
     template.write_text(header + "A,80,5,,\nB,,,100,100\n")
     _run(data, "turn", "--input", str(template))
-    first = directory / "simulations" / "turn_001"
-    first_review = _rows(first / "purpose_review.csv")
+    first_review = _history_rows(directory, 1, "purpose_review")
     template.write_text(header + "A,70,3,,\nB,,,100,100\n")
     _run(data, "turn", "--input", str(template))
-    second = directory / "simulations" / "turn_002"
-    preserved = (second / "purpose_review.csv").read_bytes()
+    second = directory / "simulations" / "turn_002.json"
+    preserved = second.read_bytes()
     template.write_text(header + "B,220,15,,\nA,,,100,100\n")
     _run(data, "turn", "--input", str(template))
-    third = directory / "simulations" / "turn_003"
-    assert _rows(third / "purpose_review.csv") == first_review
-    assert (second / "purpose_review.csv").read_bytes() == preserved
+    assert _history_rows(directory, 3, "purpose_review") == first_review
+    assert second.read_bytes() == preserved
     state = json.loads((directory / "staging_state.json").read_text())
     assert state["working_revision"] == 3
     assert state["pool_capital"] == state["pool_monthly_sip"] == 0
@@ -239,7 +248,7 @@ def test_revoke_extra_funding_requires_release(tmp_path):
     state = json.loads((directory / "staging_state.json").read_text())
     assert state["pool_capital"] == state["pool_monthly_sip"] == 0
     assert state["additional_capital"] == state["additional_monthly_sip"] == "0.00"
-    assert (directory / "simulations" / "turn_001" / "staging_state.json").read_bytes() == before
+    assert load_snapshot(directory, 1)["state"] == json.loads(before)
     _run(data, "commit")
 
 
@@ -290,3 +299,123 @@ def test_previous_reviewed_capital_schema_remains_readable(tmp_path):
         transactions_path=data/"lps"/"absent-transactions.csv", fund_scope_path=data/"lps"/"absent-scope.csv",
         as_of=date.fromisoformat(AS_OF))
     assert {row.purpose: row.target_capital for row in result.formation.rows} == {"A": D(100), "B": D(200)}
+
+
+def test_json_snapshot_preserves_exact_input_and_recovers_views(tmp_path):
+    from core.hashing import sha256_file
+
+    data, directory = _fixture(tmp_path)
+    _run(data, "init")
+    template = directory / "simulation_input_latest.csv"
+    # Excel-like CRLF input must remain exact, not merely equivalent CSV rows.
+    submitted = b"purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct\r\nA,80,5,,\r\n"
+    template.write_bytes(submitted)
+    input_hash = sha256_file(template)
+    _run(data, "turn", "--input", str(template))
+    payload = load_snapshot(directory, 1)
+    assert payload["simulation_input"]["csv_text"].encode("utf-8") == submitted
+    assert payload["simulation_input"]["sha256"] == input_hash == payload["state"]["last_turn_input_sha256"]
+    assert sorted(p.name for p in (directory / "simulations").iterdir()) == ["turn_000.json", "turn_001.json"]
+    assert not (directory / PENDING_INPUT).exists()
+    assert not (directory / "turn_inputs").exists()
+    assert payload["tables"]["reconciliation_ledger"]["rows"]
+    assert payload["tables"]["achievability"]["rows"]
+
+    review = directory / "purpose_review_latest.csv"
+    delta = directory / "purpose_review_delta_latest.csv"
+    expected = review.read_bytes(), delta.read_bytes()
+    review.unlink()
+    delta.unlink()
+    template.write_text("reviewer edits")
+    state = (directory / "staging_state.json").read_bytes()
+    _run(data, "review")
+    assert (review.read_bytes(), delta.read_bytes()) == expected
+    assert template.read_text() == "reviewer edits"
+    assert (directory / "staging_state.json").read_bytes() == state
+
+
+def test_interrupted_json_publication_keeps_pending_input_for_review(tmp_path, monkeypatch):
+    from core import persistence
+
+    data, directory = _fixture(tmp_path)
+    _run(data, "init")
+    template = directory / "simulation_input_latest.csv"
+    submitted = b"purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct\nA,80,5,,\n"
+    template.write_bytes(submitted)
+    original = persistence.json.dump
+
+    def fail(payload, handle, **kwargs):
+        if isinstance(payload, dict) and payload.get("turn") == 1 and "tables" in payload:
+            handle.write("{")
+            handle.flush()
+            raise OSError("snapshot write failed")
+        return original(payload, handle, **kwargs)
+
+    monkeypatch.setattr(persistence.json, "dump", fail)
+    with pytest.raises(OSError, match="snapshot write failed"):
+        _run(data, "turn", "--input", str(template))
+    state = (directory / "staging_state.json").read_bytes()
+    assert json.loads(state)["turn"] == 1
+    assert (directory / PENDING_INPUT).read_bytes() == submitted
+    assert not (directory / "simulations" / "turn_001.json").exists()
+    with pytest.raises(ValueError, match="previous review"):
+        _run(data, "turn", "--input", str(template))
+    assert sorted(p.name for p in (directory / "simulations").iterdir()) == ["turn_000.json"]
+    monkeypatch.setattr(persistence.json, "dump", original)
+    _run(data, "review")
+    assert (directory / "staging_state.json").read_bytes() == state
+    assert load_snapshot(directory, 1)["simulation_input"]["csv_text"].encode() == submitted
+    assert not (directory / PENDING_INPUT).exists()
+
+
+@pytest.mark.parametrize("corruption", ["table", "input"])
+def test_corrupt_completed_snapshot_blocks_review_and_next_turn(tmp_path, corruption):
+    data, directory = _fixture(tmp_path)
+    _run(data, "init")
+    template = directory / "simulation_input_latest.csv"
+    template.write_text("purpose,value,monthly_plan,capital_acquire_pct,sip_acquire_pct\nA,80,5,,\n")
+    _run(data, "turn", "--input", str(template))
+    path = directory / "simulations" / "turn_001.json"
+    payload = load_snapshot(directory, 1)
+    if corruption == "table":
+        payload["tables"]["purpose_review"]["rows"][0]["current_corpus"] = "12345"
+    else:
+        payload["simulation_input"]["csv_text"] += "\n"
+    path.write_text(json.dumps(payload))
+    state = (directory / "staging_state.json").read_bytes()
+    for command, args in (("review", ()), ("turn", ("--input", str(template))), ("commit", ())):
+        with pytest.raises(ValueError, match="recorded hash"):
+            _run(data, command, *args)
+        assert (directory / "staging_state.json").read_bytes() == state
+
+
+def test_working_state_divergence_is_not_automatically_restored(tmp_path):
+    data, directory = _fixture(tmp_path)
+    _run(data, "init")
+    staged = directory / "purposes_staged.csv"
+    changed = staged.read_bytes() + b"\n"
+    staged.write_bytes(changed)
+    for cmd, args in (
+        ("review", ()),
+        ("turn", ("--input", str(directory / "simulation_input_latest.csv"))),
+        ("commit", ()),
+    ):
+        with pytest.raises(ValueError, match="Working staging artifact differs"):
+            _run(data, cmd, *args)
+        assert staged.read_bytes() == changed
+
+
+def test_legacy_turn_directory_requires_explicit_workspace_decision(tmp_path):
+    data, directory = _fixture(tmp_path)
+    _run(data, "init")
+    history = directory / "simulations" / "turn_000.json"
+    history.unlink()
+    legacy = directory / "simulations" / "turn_000"
+    legacy.mkdir()
+    evidence = legacy / "staging_state.json"
+    evidence.write_bytes((directory / "staging_state.json").read_bytes())
+    before = evidence.read_bytes()
+    with pytest.raises(ValueError, match="Legacy staging snapshot"):
+        _run(data, "review")
+    assert evidence.read_bytes() == before
+    assert not history.exists()
