@@ -5,7 +5,7 @@ import pytest
 
 from lfs.mission.analytical_inputs import ensure_analytical_workspace
 
-SCOPE = [{"isin": "X", "asset_class": "equity", "is_elss": "no"}]
+SCOPE = [{"isin": "X", "asset_class": "equity", "is_elss": "no", "formation_eligible": "yes"}]
 
 def histories(value=100):
     return {"X": pd.DataFrame({"date":pd.to_datetime(["2026-09-01","2026-09-06"]), "nav":[99.0,float(value)]})}
