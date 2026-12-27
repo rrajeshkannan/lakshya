@@ -138,7 +138,13 @@ def test_two_annual_cycles_and_explicit_purpose_closure(tmp_path, discard_output
         "Education": D(4800), "Retirement": D(12000)}
     assert transition.read_bytes() == old_orders
     if discard_output:
-        assert not (root / "output").exists()
+        # Only the new annual outcome journal may be recreated by LPS.
+        # No analytical or prior-year review workspace can survive.
+        assert {p.name for p in (root / "output").iterdir()} == {"annual_run.log"}
+        journal = (root / "output" / "annual_run.log").read_text()
+        assert f"LPS observation completed at {YEAR2}." in journal
+        assert journal.count("Accomplished:") == 1
+        assert "Purpose Staging committed" not in journal
         assert not (archive / "output").exists()
         # LPS observation/reconciliation has not invalidated or changed the
         # previous year's published decision or the reserved tax estimate.

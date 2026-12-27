@@ -10,6 +10,13 @@ At completion, each annual runner answers four questions in Terminal:
 **Accomplished** (what completed), **Attention** (what needs review),
 **Inspect** (which files to open), and **Next** (what to do next).
 A completed operation may still need human action before the next stage.
+The same four-section summaries are appended, in chronological order, to
+`output/annual_run.log`, including failed commands and every completed review turn.
+Reopen this file to recover guidance after closing or clearing Terminal.
+It records the runner and local time with its UTC offset; it is not a financial hand-off.
+It does not capture verbose computation, raw command arguments or passwords.
+An abrupt process or machine termination may prevent a final entry.
+If the journal cannot be written, Terminal warns; inspect actual persisted state before retrying.
 Expected input and state errors stop the command and save diagnostic details in
 `output/.runtime/<runner>_error.log`.
 Read the error and follow the recovery guidance before retrying.

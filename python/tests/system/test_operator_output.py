@@ -10,6 +10,11 @@ def assert_outcome(output):
 def test_annual_terminal_output_retains_operator_signals(tmp_path):
     root = tmp_path / "operator_output"
     seed(root)
+    log = root / "output/annual_run.log"
+    initial = log.read_text()
+    assert "Runner: lps" in initial
+    assert "LPS observation completed" in initial
+
     output = formation(root)
     assert_outcome(output)
     assert "Whole-family FINAL published" in output
@@ -76,6 +81,29 @@ def test_annual_terminal_output_retains_operator_signals(tmp_path):
                    "TOTAL ADVANCE TAX TO EARMARK", "LTS review manifest SHA-256:"):
         assert marker in output
     assert (root / "data/lts/tax_preflight_report.txt").is_file()
+
+    journal = log.read_text()
+    assert journal.startswith(initial)
+    outcomes = [
+        "Whole-family FINAL published",
+        "Purpose review revision 0 ready",
+        "Purpose review revision 1 ready",
+        "Stopped; operation did not complete.",
+        "Purpose review revision 2 ready",
+        f"Purpose Staging committed for {AS_OF}",
+        "Transition proposal generated",
+    ]
+    offsets = [journal.index(marker) for marker in outcomes]
+    assert offsets == sorted(offsets)
+    assert "Common pools must be fully allocated" in journal
+    assert "common-pool balances remain" in journal
+    assert "output/.runtime/purpose_staging_error.log" in journal
+    assert output[output.index("Accomplished:"):].strip() in journal
+    assert journal.count("Runner: purpose_staging") == 5
+    assert "[TEAM]" not in journal
+    assert "TOTAL ADVANCE TAX TO EARMARK" not in journal
+    assert "Traceback" not in journal
+    assert not (root / "data/annual_run.log").exists()
 
 
 def test_empty_redemption_summary_is_explicit():

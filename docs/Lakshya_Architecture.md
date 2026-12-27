@@ -708,7 +708,11 @@ The clearance includes hidden files.
 Never clear it between applications, review turns or retries.
 A private copy of completed working evidence is optional.
 Annual runners summarize what completed, outstanding attention, files to inspect and the next action.
-Expected CLI state and input errors record diagnostic details in transient `output/.runtime/`.
+The common CLI wrapper appends each summary to `output/annual_run.log`.
+It retains chronological outcomes, including failures and review turns, only for the current annual exercise.
+It is an informational journal, never an input to financial decisions or recovery validation.
+Unexpected exceptions retain their original traceback and exit behavior.
+Input/state exceptions and unexpected errors record diagnostic details separately in transient `output/.runtime/`.
 
 **Restart after interruption:** Formation can be computationally expensive.
 Completed valid calculations can be reused within the same run.
