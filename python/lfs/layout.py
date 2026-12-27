@@ -41,10 +41,6 @@ def mission_survivors_path(output_root: Path, purpose: str) -> Path:
     return stages_dir(output_root) / f"mission_survivors_{purpose}.csv"
 
 
-def trajectory_observations_dir(output_root: Path) -> Path:
-    return stages_dir(output_root) / "trajectory_observations"
-
-
 def achievability_path(output_root: Path, purpose: str) -> Path:
     return goals_dir(output_root, purpose) / f"achievability_{purpose}.csv"
 
@@ -62,7 +58,7 @@ def fund_frontier_audit_path(output_root: Path, as_of: str) -> Path:
 
 
 def pipeline_log_path(output_root: Path) -> Path:
-    return runtime_dir(output_root) / "trajectory_pipeline.log"
+    return runtime_dir(output_root) / "formation_pipeline.log"
 
 
 def purpose_intent_path(data_dir: Path) -> Path:

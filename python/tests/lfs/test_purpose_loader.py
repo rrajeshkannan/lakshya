@@ -37,7 +37,7 @@ def test_load_purposes_accepts_human_due_date_format(tmp_path: Path):
     assert edu.horizon_years == 4
     assert edu.capital == 2400000
     assert kutti.due is None
-    assert kutti.trajectory_horizon_years == 7
+    assert kutti.analytical_horizon_years == 7
     assert kutti.capital == 335000
 
 

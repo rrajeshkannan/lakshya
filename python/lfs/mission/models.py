@@ -38,8 +38,8 @@ class Purpose:
                 and self.capital == 0 and (self.monthly_contribution or 0) == 0)
 
     @property
-    def trajectory_horizon_years(self) -> int:
-        """Return the analytical horizon used by trajectory observation."""
+    def analytical_horizon_years(self) -> int:
+        """Use the Purpose horizon, or seven years for an open-ended Purpose."""
         if self.horizon_years is not None:
             return self.horizon_years
         return 7

@@ -48,20 +48,20 @@ def test_modified_output_is_not_reusable(tmp_path: Path):
 
 
 def test_wrong_inputs_make_checkpoint_stale(tmp_path: Path):
-    path = tmp_path / "trajectory.csv"
+    path = tmp_path / "mission.csv"
     write_csv_checkpoint(
         path,
         [{"composition": "A"}],
-        stage="trajectory",
+        stage="mission",
         as_of="2026-08-31",
-        inputs={"mission_sha256": "abc"},
+        inputs={"achievability_sha256": "abc"},
     )
 
     assert not is_valid_csv_checkpoint(
         path,
-        stage="trajectory",
+        stage="mission",
         as_of="2026-08-31",
-        inputs={"mission_sha256": "def"},
+        inputs={"achievability_sha256": "def"},
     )
 
 

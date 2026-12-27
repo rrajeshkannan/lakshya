@@ -79,7 +79,7 @@ def test_corrupt_marker_is_invalid(tmp_path):
 
 
 def test_missing_marker_is_invalid(tmp_path):
-    output = tmp_path / "trajectory.csv"
+    output = tmp_path / "mission.csv"
     _write(output)
 
-    assert not is_valid_completion_marker(output, stage="trajectory", as_of="2026-08-31")
+    assert not is_valid_completion_marker(output, stage="mission", as_of="2026-08-31")

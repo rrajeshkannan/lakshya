@@ -19,7 +19,7 @@ def wall_timestamp() -> str:
 
 
 def log(message: str) -> None:
-    print(f"[trajectory-runner] {message}", flush=True)
+    print(f"[formation-runner] {message}", flush=True)
 
 
 def input_hash(path: Path) -> str:

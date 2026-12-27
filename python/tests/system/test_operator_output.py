@@ -7,7 +7,7 @@ def test_annual_terminal_output_retains_operator_signals(tmp_path):
     seed(root)
     output = formation(root)
     for marker in ("Fund scope:", "Inputs ready:", "[TEAM]", "[COMPOSITION]",
-                   "[GLOBAL]", "[MISSION]", "[TRAJECTORY]",
+                   "[GLOBAL]", "[MISSION]", "MISSION evidence complete",
                    "FINAL Education: winner=", "FINAL Retirement: winner=",
                    "data/lfs/purpose_summaries.csv", "data/lfs/manifest.json"):
         assert marker in output
@@ -15,7 +15,8 @@ def test_annual_terminal_output_retains_operator_signals(tmp_path):
     assert "wrote output/" not in output
     assert "final_Education_axes.csv" not in output
     assert "RESUME DONE" not in output
-    detail = (root / "output/.runtime/trajectory_pipeline.log").read_text()
+    assert "[TRAJECTORY]" not in output
+    detail = (root / "output/.runtime/formation_pipeline.log").read_text()
     assert "NAV_READY isin=X" in detail
     assert "CHECKPOINT_WRITTEN path=output/stages/" in detail
     assert (root / "output/goals/Education/final_Education_axes.csv").is_file()

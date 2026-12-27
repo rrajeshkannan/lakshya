@@ -135,7 +135,7 @@ def run_final_stage(
             purpose.name,
             mission_path,
             as_of=as_of,
-            purpose_horizon_years=purpose.trajectory_horizon_years,
+            purpose_horizon_years=purpose.analytical_horizon_years,
             fingerprint_sha256=fingerprint_sha,
             bootstrap_resamples=bootstrap_resamples,
             bootstrap_seed=bootstrap_seed,
@@ -146,7 +146,7 @@ def run_final_stage(
         analysis = analyze_purpose(
             purpose.name,
             identities,
-            purpose.trajectory_horizon_years,
+            purpose.analytical_horizon_years,
             fingerprint_root=FINGERPRINT_DIR,
             bootstrap_resamples=bootstrap_resamples,
             bootstrap_seed=bootstrap_seed,
@@ -159,7 +159,7 @@ def run_final_stage(
             {
                 "contract_version": FINAL_CONTRACT_VERSION,
                 "purpose": purpose.name,
-                "purpose_horizon_years": purpose.trajectory_horizon_years,
+                "purpose_horizon_years": purpose.analytical_horizon_years,
                 "as_of": as_of,
                 "mission_sha256": mission_sha,
                 "fingerprint_sha256": fingerprint_sha,

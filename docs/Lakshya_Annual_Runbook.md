@@ -143,6 +143,7 @@ python -m lfs.runner --as-of "$AS_OF" --workers 2
 ```
 
 Two workers is a starting point. Wait for successful completion.
+For detailed progress or troubleshooting, see `output/.runtime/formation_pipeline.log`.
 Check `data/lfs/purpose_summaries.csv` for one FINAL Composition per active Purpose, all at `AS_OF`.
 A Composition lists funds and weights; a sole survivor is valid.
 Check that `data/lfs/manifest.json` includes `final_publication` for the chosen date.
