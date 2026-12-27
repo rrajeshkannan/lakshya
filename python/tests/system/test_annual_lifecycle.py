@@ -91,7 +91,7 @@ def seed(root):
     for name in ("lps", "lfs", "lts", "nav"):
         (data / name).mkdir(parents=True)
     lps, lfs = data / "lps", data / "lfs"
-    (lps / "funds_in_scope.csv").write_text("isin,asset_class,is_elss\nX,equity,no\nY,equity,no\n")
+    (lps / "funds_in_scope.csv").write_text("isin,asset_class,is_elss,formation_eligible\nX,equity,no,yes\nY,equity,no,yes\n")
     (lfs / "purpose.csv").write_text(
         "name,due,desired,monthly_plan\nEducation,2036-09-06,30000,100\nRetirement,2036-09-06,35000,100\n")
     (lps / "purchase_constraints.csv").write_text(

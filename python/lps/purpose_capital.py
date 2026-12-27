@@ -7,9 +7,10 @@ from datetime import date
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
-from typing import Iterable, Mapping
+from typing import Collection, Iterable, Mapping
 
 from core.hashing import sha256_file
+from lps.funds_in_scope import validate_scope_covers_positions
 from lps.position_persistence import read_positions
 from lps.positions import Position, validate_physical_book
 from lps.transaction_persistence import read_transactions
@@ -74,7 +75,8 @@ class PurposeCapitalObservation:
 
 
 def observe_purpose_capital(
-    as_of: date, *, positions_path: Path, transactions_path: Path, nav_dir: Path
+    as_of: date, *, positions_path: Path, transactions_path: Path, nav_dir: Path,
+    scope_isins: Collection[str] | None = None,
 ) -> PurposeCapitalObservation:
     """Validate and project the latest established book for an annual review.
 
@@ -92,7 +94,10 @@ def observe_purpose_capital(
     if any(p.units and not (p.purpose or "").strip() for p in positions):
         raise ValueError("Active holding has no accepted Purpose attribution.")
     validate_physical_book(positions, transactions)
-    nav_files = {isin: nav_dir / f"{isin}.json" for isin in sorted({p.id.isin for p in positions if p.units})}
+    active_isins = {p.id.isin for p in positions if p.units > 0}
+    if scope_isins is not None:
+        validate_scope_covers_positions(scope_isins, active_isins)
+    nav_files = {isin: nav_dir / f"{isin}.json" for isin in sorted(active_isins)}
     nav_hashes = {isin: sha256_file(path) for isin, path in nav_files.items()}
     inputs["nav_inputs_sha256"] = sha256(
         "\n".join(f"{isin}:{digest}" for isin, digest in nav_hashes.items()).encode()

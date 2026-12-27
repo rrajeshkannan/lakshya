@@ -369,6 +369,13 @@ flowchart TD
 
 Formation answers **which fund mix is suited to each Purpose**.
 The choice is independent of the family's current fund holdings.
+The reviewer scope includes every active held fund and any additional candidates.
+Each row explicitly declares Formation eligibility alongside its fund classification.
+LFS checks complete active-holding coverage before loading eligible histories.
+Only eligible funds enter FUND and downstream Formation calculations.
+Excluded holdings still contribute observed Purpose capital; LTS uses their classifications.
+LTS repeats the same completeness validation at its own boundary.
+Its existing retain-and-cascade rules determine redemption from FINAL and lot restrictions.
 It compares historical fund behaviour, not past transactions of the family.
 It progressively narrows individual fund choices to one weighted mix per Purpose.
 
@@ -699,7 +706,8 @@ A changed date, normalized NAV universe or history invalidates reuse.
 MISSION and trajectory digests bind stable Purpose inputs, excluding runtime metadata.
 FINAL checkpoints bind date/horizon, survivor and fingerprint bytes, bootstrap options and output hashes.
 Whole-family FINAL publication binds current source evidence and local FINAL/Achievability hashes.
-It also binds normalized Fund scope and all admitted historical NAV evidence through T.
+It also binds the complete normalized Fund scope, including eligibility decisions.
+Only admitted funds contribute historical analytical NAV evidence through T.
 The durable reviewed capital publication carries this source provenance through LTS.
 Partial research cannot authorize annual staging.
 The full family publication drops closed Purpose rows.

@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from lps.funds_in_scope import load_fund_scope_rows
+from lps.funds_in_scope import load_fund_scope_rows, validate_scope_covers_positions
 from lfs.final.publication import has_formation_provenance
 from lfs.layout import purpose_intent_path
 from lfs.reviewed_capital import load_reviewed_capital, reviewed_capital_path
@@ -88,13 +88,14 @@ def _scope_classifications(
         return None
     scope_rows = load_fund_scope_rows(fund_scope_path)
     scope_by_isin = {row["isin"]: row for row in scope_rows}
-    missing = sorted(active_isins - set(scope_by_isin))
-    if missing:
-        if positions_path == DEFAULT_POSITIONS_PATH:
-            raise ValueError(
-                "Fund scope is missing active position ISINs: " + ", ".join(missing)
-            )
-        return None
+    try:
+        validate_scope_covers_positions(scope_by_isin.keys(), active_isins)
+    except ValueError:
+        # Preserve the pre-existing fixture replay path only when it points
+        # at the unrelated default scope. An explicitly supplied scope must cover the book.
+        if positions_path != DEFAULT_POSITIONS_PATH and fund_scope_path == DEFAULT_FUND_SCOPE_PATH:
+            return None
+        raise
     return {
         isin: classify_scope_row(scope_by_isin[isin])
         for isin in sorted(active_isins)

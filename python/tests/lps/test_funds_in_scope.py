@@ -9,7 +9,7 @@ from lps.funds_in_scope import (
 def test_load_fund_scope_rows_rejects_unexpected_entry_type_column(tmp_path):
     scope = tmp_path / "funds_in_scope.csv"
     scope.write_text(
-        "entry_type,isin,asset_class,is_elss\nCURRENT,ISIN_A,equity,no\n",
+        "entry_type,isin,asset_class,is_elss,formation_eligible\nCURRENT,ISIN_A,equity,no,yes\n",
         encoding="utf-8",
     )
 
@@ -20,23 +20,23 @@ def test_load_fund_scope_rows_rejects_unexpected_entry_type_column(tmp_path):
 def test_load_fund_scope_rows_accepts_equity_elss_and_debt_non_elss(tmp_path):
     scope = tmp_path / "funds_in_scope.csv"
     scope.write_text(
-        "isin,asset_class,is_elss\n"
-        "ISIN_A,equity,yes\n"
-        "ISIN_B,debt,no\n",
+        "isin,asset_class,is_elss,formation_eligible\n"
+        "ISIN_A,equity,yes,yes\n"
+        "ISIN_B,debt,no,yes\n",
         encoding="utf-8",
     )
 
     assert load_fund_scope_rows(scope) == [
-        {"isin": "ISIN_A", "asset_class": "equity", "is_elss": "yes"},
-        {"isin": "ISIN_B", "asset_class": "debt", "is_elss": "no"},
+        {"isin": "ISIN_A", "asset_class": "equity", "is_elss": "yes", "formation_eligible": "yes"},
+        {"isin": "ISIN_B", "asset_class": "debt", "is_elss": "no", "formation_eligible": "yes"},
     ]
 
 
 def test_load_fund_scope_rows_rejects_blank_asset_class(tmp_path):
     scope = tmp_path / "funds_in_scope.csv"
     scope.write_text(
-        "isin,asset_class,is_elss\n"
-        "ISIN_A,,\n",
+        "isin,asset_class,is_elss,formation_eligible\n"
+        "ISIN_A,,,yes\n",
         encoding="utf-8",
     )
 
@@ -47,8 +47,8 @@ def test_load_fund_scope_rows_rejects_blank_asset_class(tmp_path):
 def test_load_fund_scope_rows_rejects_debt_elss(tmp_path):
     scope = tmp_path / "funds_in_scope.csv"
     scope.write_text(
-        "isin,asset_class,is_elss\n"
-        "ISIN_A,debt,yes\n",
+        "isin,asset_class,is_elss,formation_eligible\n"
+        "ISIN_A,debt,yes,yes\n",
         encoding="utf-8",
     )
 

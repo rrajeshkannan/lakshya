@@ -60,7 +60,7 @@ def test_locked_units_survive_annual_transition(tmp_path, elss, acquired):
     ]
     observe(root, "Appanna", incoming)
     (data / "lps" / "funds_in_scope.csv").write_text(
-        f"isin,asset_class,is_elss\nX,equity,no\nY,equity,{'yes' if elss else 'no'}\n")
+        f"isin,asset_class,is_elss,formation_eligible\nX,equity,no,yes\nY,equity,{'yes' if elss else 'no'},yes\n")
     cli(root, "lps.runner", "--as-of", AS_OF)
     book(root)
     before = file_bytes(factual_paths(root))
