@@ -16,6 +16,7 @@ class AchievabilityStatus(str, Enum):
     """Qualitative MISSION interpretation of a Purpose requirement."""
 
     NOT_APPLICABLE = "not_applicable"
+    UNFUNDED = "unfunded"
     INSUFFICIENT_EVIDENCE = "insufficient_evidence"
     WITHIN_OBSERVED_TERRAIN = "within_observed_terrain"
     BEYOND_OBSERVED_TERRAIN = "beyond_observed_terrain"

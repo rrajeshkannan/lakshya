@@ -33,8 +33,7 @@ from .trajectory_execution_stage import (
 
 import pandas as pd
 
-from lps.funds_in_scope import load_funds_in_scope
-from lfs.mission.analytical_inputs import ensure_analytical_workspace
+from lfs.mission.analytical_inputs import ensure_analytical_workspace, load_analytical_scope
 from lfs.layout import (
     composition_candidates_path,
     global_survivors_path,
@@ -552,7 +551,7 @@ def run(
     _log(f"START as-of {valuation_date.date()} mode={resume_from or 'full'} workers={workers or 'auto'}")
     _detail(f"RUN_START run_id={run_id} as_of={valuation_date.date()} mode={resume_from or 'full'} workers={workers or 'auto'} log={LOG_PATH} manifest={MANIFEST_PATH}")
 
-    funds = load_funds_in_scope()
+    scope_rows, funds = load_analytical_scope(DATA_DIR / "lps" / "funds_in_scope.csv")
     histories = load_fund_histories(
         funds,
         nav_dir=NAV_DIR,
@@ -561,7 +560,8 @@ def run(
         detail=_detail,
     )
     analytical = ensure_analytical_workspace(OUTPUT_DIR, FINGERPRINT_DIR, histories,
-                                              as_of=valuation_date.date().isoformat(), resume=resume_from is not None)
+                                              as_of=valuation_date.date().isoformat(), resume=resume_from is not None,
+                                              scope_rows=scope_rows)
     _RUN_MANIFEST["analytical_inputs"] = analytical
     purposes, provenance = _prepare_purpose_inputs(valuation_date.date())
     _RUN_MANIFEST["purpose_inputs"] = provenance

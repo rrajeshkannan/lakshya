@@ -88,6 +88,8 @@ def load_purposes(
         monthly_raw = row["monthly_plan"].strip()
         desired = float(desired_raw) if desired_raw else None
         monthly = float(monthly_raw) if monthly_raw else None
+        if due is not None and desired is not None and monthly is None:
+            raise ValueError(f"Specify monthly_plan (0 if none) for finite-target Purpose {name}.")
         if desired is not None and (not isfinite(desired) or desired < 0):
             raise ValueError(f"Non-finite or negative desired target for Purpose: {name}")
         if monthly is not None and (not isfinite(monthly) or monthly < 0):

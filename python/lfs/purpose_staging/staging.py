@@ -21,18 +21,19 @@ import json
 import logging
 import os
 import shutil
+from dataclasses import replace
 from decimal import Decimal
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 from lfs.layout import achievability_path, purpose_intent_path, lfs_manifest_path
-from lfs.final.publication import validate_final_review
+from lfs.final.publication import has_formation_provenance, validate_final_review
 from lfs.reviewed_capital import (
     SCHEMA_VERSION as REVIEWED_CAPITAL_VERSION, cents, final_summary_names,
     reviewed_capital_path, target_capital, working_money,
 )
-from lps.purpose_capital import exact_purpose_capital_from_positions
+from lps.purpose_capital import complete_purpose_capital, exact_purpose_capital_from_positions
 from lfs.mission.achievability import required_annual_return
 from lfs.mission.achievability_interpretation import AchievabilityStatus
 from lfs.mission.models import Purpose
@@ -177,10 +178,8 @@ def initialize_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
     # Production must consume a completed, whole-family FINAL publication.
     # Low-level synthetic/legacy fixture callers without provenance retain
     # compatibility; a present new-contract manifest is never ignored.
-    manifest_path = lfs_manifest_path(data_dir)
-    manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
     publication_hash = None
-    if data_dir == DATA_DIR or "purpose_inputs" in manifest or "final_publication" in manifest:
+    if data_dir == DATA_DIR or has_formation_provenance(data_dir):
         publication_hash = validate_final_review(data_dir=data_dir, as_of=as_of)
     rows = load_intent_rows(source, positions_path)
     directory = _directory(data_dir, as_of)
@@ -410,7 +409,7 @@ def _validate_review_sources(data_dir: Path, state: dict, as_of: str) -> None:
     ):
         if state.get(key) != sha256_file(path):
             raise ValueError(f"Staging source changed: {key}; reinitialize review.")
-    if state.get("final_publication_sha256") is not None or data_dir == DATA_DIR:
+    if state.get("final_publication_sha256") is not None or data_dir == DATA_DIR or has_formation_provenance(data_dir):
         if validate_final_review(data_dir=data_dir, as_of=as_of) != state.get("final_publication_sha256"):
             raise ValueError("FINAL publication changed; reinitialize review.")
     summary = data_dir / "lfs" / "purpose_summaries.csv"
@@ -488,8 +487,9 @@ def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR,
     _validate_budgets(next_budget, after)
 
     purposes = {name: _purpose(row, as_of_date) for name, row in after.items()}
-    required_by_purpose = {name: required_annual_return(purpose) for name, purpose in purposes.items()}
-    required_purposes = {name for name, required in required_by_purpose.items() if required is not None}
+    required_by_purpose = {name: required_annual_return(purpose, allow_unfunded=True)
+                           for name, purpose in purposes.items()}
+    required_purposes = {name for name, purpose in purposes.items() if purpose.has_achievability}
     observed = _observed_upper_returns(data_dir, as_of, required_purposes=required_purposes)
     evidence_hashes = {name: sha256_file(achievability_path(data_dir.parent / "output", name)) for name in required_purposes if name in observed}
     results: list[dict[str, Any]] = []
@@ -497,7 +497,9 @@ def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR,
         purpose = purposes[name]
         required = required_by_purpose[name]
         upper = observed.get(name)
-        if required is None:
+        if purpose.is_unfunded:
+            status = AchievabilityStatus.UNFUNDED.value
+        elif required is None:
             status = AchievabilityStatus.NOT_APPLICABLE.value
         elif upper is None:
             status = AchievabilityStatus.INSUFFICIENT_EVIDENCE.value
@@ -546,14 +548,19 @@ def commit_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
     for name, expected in state.get("achievability_sha256", {}).items():
         if sha256_file(achievability_path(data_dir.parent / "output", name)) != expected:
             raise ValueError(f"Achievability evidence changed for {name}; repeat review.")
-    current = exact_purpose_capital_from_positions(positions_path)
+    current = complete_purpose_capital(exact_purpose_capital_from_positions(positions_path), staged_rows)
     reviewed = {name: working_money(row["value"]) for name, row in staged_rows.items()}
     target = target_capital(current, reviewed, additional_capital=working_money(state["additional_capital"]))
     if state["working_revision"] == 0 and target != current:
         raise ValueError("Capital redistribution requires a completed review turn.")
+    for name, row in staged_rows.items():
+        purpose = replace(_purpose(row, date.fromisoformat(as_of)), capital=float(target[name]))
+        if purpose.is_unfunded:
+            raise ValueError(f"Purpose {name} has a positive target but no capital or monthly funding; assign funding before commit.")
     publication = reviewed_capital_path(data_dir / "lfs")
     payload = {
-        "schema_version": REVIEWED_CAPITAL_VERSION,
+        # Normalized synthetic/legacy reviews have no Formation publication.
+        "schema_version": REVIEWED_CAPITAL_VERSION if state.get("final_publication_sha256") else 2,
         "status": "PREPARING",
         "as_of": as_of,
         "working_revision": state["working_revision"],
@@ -567,6 +574,12 @@ def commit_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
         "reviewed_capital": {name: format(value, "f") for name, value in reviewed.items()},
         "target_capital": {name: format(value, "f") for name, value in target.items()},
     }
+    if state.get("final_publication_sha256"):
+        manifest = json.loads(lfs_manifest_path(data_dir).read_text())
+        payload["formation_evidence"] = {
+            "analytical_inputs": manifest["analytical_inputs"],
+            "lps_source_hashes": manifest["purpose_inputs"]["source_hashes"],
+        }
     intent_rows = [
         {
             "name": row["name"],

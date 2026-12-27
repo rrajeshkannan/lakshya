@@ -11,6 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from lps.funds_in_scope import load_fund_scope_rows
+from lfs.final.publication import has_formation_provenance
 from lfs.layout import purpose_intent_path
 from lfs.reviewed_capital import load_reviewed_capital, reviewed_capital_path
 from core.hashing import sha256_file
@@ -142,6 +143,8 @@ def run_lts_transition(
     reviewed_hash = None
     additional_capital = Decimal("0")
     if not publication.is_file() and allow_legacy_current_capital:
+        if has_formation_provenance(purpose_summaries_path.parent.parent):
+            raise ValueError("Missing reviewed capital for an existing Formation; legacy mode is not applicable.")
         # A missing new-contract publication is not a legacy archive.
         # Fixture callers without an as-of retain their explicit legacy path.
         legacy_as_of = valuation_date.isoformat() if valuation_date is not None else None
@@ -151,7 +154,8 @@ def run_lts_transition(
                 state = json.loads(state_path.read_text(encoding="utf-8"))
                 if state.get("status") != "COMMITTED" or state.get("schema_version", 0) >= 3:
                     raise ValueError("Missing reviewed capital for an existing review; legacy mode is not applicable.")
-    if publication.is_file() or not allow_legacy_current_capital:
+    use_reviewed_capital = publication.is_file() or not allow_legacy_current_capital
+    if use_reviewed_capital:
         if not publication.is_file():
             raise FileNotFoundError("Committed reviewed capital missing; complete Purpose Staging or explicitly request legacy CURRENT capital.")
         summary_as_of = _infer_as_of(purpose_summaries_path)
@@ -161,13 +165,6 @@ def run_lts_transition(
         workspace = purpose_summaries_path.parent.parent.parent / "output" / "purpose_staging" / summary_as_of / "staging_state.json"
         if workspace.is_file() and json.loads(workspace.read_text(encoding="utf-8")).get("status") != "COMMITTED":
             raise ValueError("Purpose Staging has an uncommitted review.")
-        reviewed = load_reviewed_capital(
-            publication, as_of=summary_as_of, purposes_path=purposes_path,
-            positions_path=positions_path, summary_path=purpose_summaries_path,
-            current=_purpose_capital_from_positions(current_input.active_positions),
-        )
-        additional_capital = sum(reviewed.values(), Decimal("0")) - sum(_purpose_capital_from_positions(current_input.active_positions).values(), Decimal("0"))
-        reviewed_hash = sha256_file(publication)
     # Physical facts must agree before deriving lots or planning any trades.
     # Hash stability alone does not establish consistency between two files:
     # interrupted CAS publication can leave each file stable but mismatched.
@@ -179,6 +176,16 @@ def run_lts_transition(
             persisted_positions, transactions,
             mismatch_message="Position units disagree with the Transaction ledger; reconcile LPS before planning.",
         )
+    if use_reviewed_capital:
+        reviewed = load_reviewed_capital(
+            publication, as_of=summary_as_of, purposes_path=purposes_path,
+            positions_path=positions_path, summary_path=purpose_summaries_path,
+            current=_purpose_capital_from_positions(current_input.active_positions),
+            transactions_path=transactions_path, fund_scope_path=fund_scope_path,
+            require_formation_evidence=positions_path == DEFAULT_POSITIONS_PATH,
+        )
+        additional_capital = sum(reviewed.values(), Decimal("0")) - sum(_purpose_capital_from_positions(current_input.active_positions).values(), Decimal("0"))
+        reviewed_hash = sha256_file(publication)
     formation = build_formation_intent(
         purposes_path=purposes_path,
         positions_path=positions_path,

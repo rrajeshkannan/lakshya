@@ -10,9 +10,11 @@ from pathlib import Path
 from typing import Mapping
 
 from core.hashing import sha256_file
-from lps.purpose_capital import complete_purpose_capital
+from lfs.mission.analytical_inputs import validate_analytical_inputs
+from lfs.final.publication import has_formation_provenance
+from lps.purpose_capital import complete_purpose_capital, observe_purpose_capital
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 CENT = Decimal("0.01")
 ZERO = Decimal("0")
 
@@ -97,10 +99,12 @@ def final_summary_names(path: Path, as_of: str) -> set[str]:
 def load_reviewed_capital(
     path: Path, *, as_of: str, purposes_path: Path, positions_path: Path,
     summary_path: Path, current: Mapping[str, Decimal],
+    transactions_path: Path | None = None, fund_scope_path: Path | None = None,
+    require_formation_evidence: bool = False,
 ) -> dict[str, Decimal]:
     """Validate the committed review against exact source bytes and economics."""
     payload = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(payload, dict) or type(payload.get("schema_version")) is not int or payload["schema_version"] not in (1, SCHEMA_VERSION):
+    if not isinstance(payload, dict) or type(payload.get("schema_version")) is not int or payload["schema_version"] not in (1, 2, SCHEMA_VERSION):
         raise ValueError("Unsupported reviewed capital contract.")
     if payload.get("status") != "COMMITTED":
         raise ValueError("Reviewed capital publication is incomplete; do not proceed.")
@@ -116,6 +120,20 @@ def load_reviewed_capital(
     ):
         if payload.get(key) != sha256_file(source):
             raise ValueError(f"Reviewed capital provenance mismatch: {key}.")
+    data_dir = path.parent.parent
+    if payload["schema_version"] == SCHEMA_VERSION:
+        evidence = payload.get("formation_evidence")
+        if not isinstance(evidence, dict):
+            raise ValueError("Missing committed Formation evidence; repeat Formation and review.")
+        validate_analytical_inputs(evidence.get("analytical_inputs"), as_of=as_of,
+            scope_path=fund_scope_path or data_dir/"lps"/"funds_in_scope.csv", nav_dir=data_dir/"nav")
+        observed = observe_purpose_capital(date.fromisoformat(as_of),
+            positions_path=positions_path, transactions_path=transactions_path or data_dir/"lps"/"transactions.csv",
+            nav_dir=data_dir/"nav")
+        if evidence.get("lps_source_hashes") != observed.source_hashes:
+            raise ValueError("Reviewed capital provenance mismatch: LPS Formation sources.")
+    elif require_formation_evidence or has_formation_provenance(data_dir):
+        raise ValueError("Committed review lacks complete Formation evidence; repeat Formation and review.")
     names = final_summary_names(summary_path, as_of)
     current = complete_purpose_capital(current, names)
     reviewed = payload.get("reviewed_capital")
@@ -125,7 +143,7 @@ def load_reviewed_capital(
     if set(reviewed) != names or set(recorded) != names:
         raise ValueError("Reviewed and TARGET Purpose coverage differs from FINAL.")
     extra = ZERO
-    if payload["schema_version"] == SCHEMA_VERSION:
+    if payload["schema_version"] >= 2:
         extra = working_money(payload.get("additional_capital"))
         baseline_sip = working_money(payload.get("initial_monthly_sip"))
         extra_sip = working_money(payload.get("additional_monthly_sip"))

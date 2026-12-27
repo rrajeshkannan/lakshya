@@ -14,6 +14,7 @@ from pathlib import Path
 
 from core.hashing import sha256_file
 from lfs.layout import achievability_path, final_checkpoint_path, lfs_manifest_path, purpose_intent_path
+from lfs.mission.analytical_inputs import validate_analytical_inputs
 from lps.purpose_capital import observe_purpose_capital
 
 
@@ -29,6 +30,15 @@ def _digest(payload):
     return sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def has_formation_provenance(data_dir: Path) -> bool:
+    """Distinguish an annual Formation from an archive with no publication contract."""
+    path = lfs_manifest_path(data_dir)
+    if not path.is_file():
+        return False
+    manifest = json.loads(path.read_text())
+    return "purpose_inputs" in manifest or "final_publication" in manifest
+
+
 def _sources(data_dir, as_of, manifest):
     intent = purpose_intent_path(data_dir)
     projection = observe_purpose_capital(date.fromisoformat(as_of),
@@ -40,6 +50,8 @@ def _sources(data_dir, as_of, manifest):
                 "source_hashes": dict(sorted(projection.source_hashes.items()))}
     if manifest.get("as_of") != as_of or manifest.get("purpose_inputs") != expected:
         raise ValueError("LPS/intent changed since MISSION; rerun LFS before review.")
+    validate_analytical_inputs(manifest.get("analytical_inputs"), as_of=as_of,
+        scope_path=data_dir/"lps"/"funds_in_scope.csv", nav_dir=data_dir/"nav")
     return expected
 
 
@@ -61,6 +73,7 @@ def publish_final_review(*, data_dir: Path, output_dir: Path, as_of: str, select
         _summary_matches(summary, as_of, purposes)
         manifest["final_publication"] = {
             "as_of": as_of, "purpose_inputs_sha256": _digest(expected),
+            "analytical_inputs_sha256": _digest(manifest["analytical_inputs"]),
             "summary_sha256": sha256_file(summary),
             "achievability_sha256": {n: sha256_file(achievability_path(output_dir, n)) for n in sorted(purposes)},
             "final_checkpoint_sha256": {n: sha256_file(final_checkpoint_path(output_dir, n)) for n in sorted(purposes)},
@@ -88,6 +101,7 @@ def validate_final_review(*, data_dir: Path, as_of: str) -> str:
     _summary_matches(summary, as_of, purposes)
     output_dir = data_dir.parent/"output"
     if (publication.get("purpose_inputs_sha256") != _digest(expected)
+            or publication.get("analytical_inputs_sha256") != _digest(manifest["analytical_inputs"])
             or publication.get("summary_sha256") != sha256_file(summary)
             or publication.get("achievability_sha256") != {
                 n: sha256_file(achievability_path(output_dir, n)) for n in sorted(purposes)}

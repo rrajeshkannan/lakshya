@@ -131,6 +131,8 @@ For detail, see `output/goals/<Purpose>/final_<Purpose>_summary.csv`.
 
 **Stop if any Purpose has no valid FINAL.** Do not edit the summary or change the selection.
 Until LTS completes, keep the book, NAV evidence, Fund scope and Purpose targets unchanged.
+Formation binds all admitted Funds and their NAV histories through the observation date.
+Review and LTS reject changed evidence, including changes to unheld Funds.
 Change funding only through the review in Step 4.
 
 ## 4. Review the allocation with the family (Purpose Staging)
@@ -218,6 +220,8 @@ python -m lfs.review_runner review --as-of "$AS_OF"
 ## 5. Commit the family's approved funding
 
 If no funding changes are needed, you can commit directly after initialization.
+An intermediate turn can show `unfunded` for a positive dated target with no resources.
+Give it capital, monthly funding or both before committing.
 In every case, commit only after family approval **and when both pools are zero**:
 
 ```bash
@@ -484,6 +488,7 @@ Do not silently round up/down or reallocate money.
 | CAS or ledger problem | Stop all runners. If the paired Transactions/Positions write was interrupted, restore **both** files from the same coherent private pre-import backup, then replay the full CAS and reprice. |
 | LFS interrupted with unchanged inputs | Rerun the same LFS command; valid work is reused. If MISSION is complete and FINAL is missing, add `--resume-from mission`. If MISSION needs recomputation and GLOBAL is valid, use `--resume-from global`. |
 | Changed as-of, NAV or Fund scope | Start a deliberately fresh analytical workspace after preserving unfinished material; rerun the complete Formation using validated inputs. Do not reuse old results. |
+| Missing complete Formation provenance (including older publications) | Preserve prior evidence privately. Start a fresh Formation and review; do not retrofit old hashes. |
 | Changed book/intent during review | Stop. Revalidate LPS and regenerate whole-family FINAL; preserve/move the stale review workspace aside before reinitializing. |
 | Review interrupted | Use `review` to inspect/resume the last completed staging turn. Never replay a turn blindly. A partially written commit needs manual recovery from the backup and prior snapshot; ask for help. |
 | Review already committed | Check Step 5's committed publication. Resume at Step 6, or Step 7 after retained attribution was accepted. Reconcile only for orders already executed. Do not repeat `init`, `turn` or `commit`. |
