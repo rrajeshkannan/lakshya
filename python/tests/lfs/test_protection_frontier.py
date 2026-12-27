@@ -81,6 +81,17 @@ def test_protection_frontier_retains_incomparable_compositions():
     assert any(candidate is second for candidate in frontier)
 
 
+def test_protection_frontier_uses_observed_zero_as_evidence():
+    first, second, _ = _compositions()
+    frontier = protection_frontier([
+        (first, _fingerprint(first, _protection(pct_days_at_or_above_30=0.0))),
+        (second, _fingerprint(second, _protection(pct_days_at_or_above_30=1.0))),
+    ])
+
+    # A measured zero is comparable, unlike missing evidence.
+    assert frontier == [first]
+
+
 def test_protection_frontier_treats_unavailable_evidence_as_unknown():
     first, second, _ = _compositions()
     frontier = protection_frontier([

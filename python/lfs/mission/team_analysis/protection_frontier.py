@@ -1,4 +1,4 @@
-"""Experimental MISSION Protection-only frontier.
+"""MISSION Protection-only frontier.
 
 This frontier is intentionally applied after Purpose/Elevation qualification.
 It asks only whether a surviving Composition is weakly dominated when viewed
