@@ -26,7 +26,6 @@ ZERO = Decimal("0")
 PAISE = Decimal("0.01")
 EXEMPTION = Decimal("125000")
 LTCG_RATE = Decimal("0.125")
-UNIT_TOLERANCE = Decimal("0.05")
 INVESTORS = ("Amma", "Appanna")
 RULE = "=" * 68
 
@@ -94,6 +93,8 @@ def _redeem_cost(
     lot_units = sum((lot.units_remaining for lot in lots), ZERO)
     if lot_units <= ZERO:
         raise ValueError("Redeemed holding has no remaining acquisition lots.")
+    if lot_units != holding_units:
+        raise ValueError("Materialized holding units disagree with the FIFO acquisition lots.")
     sellable: list[tuple[Decimal, Decimal]] = []
     for lot in lots:
         reason = redemption_lock_reason(
@@ -104,9 +105,8 @@ def _redeem_cost(
         )
         if reason is not None:
             continue
-        scaled_units = lot.units_remaining * holding_units / lot_units
-        if scaled_units > ZERO:
-            sellable.append((scaled_units, _unit_cost(lot)))
+        if lot.units_remaining > ZERO:
+            sellable.append((lot.units_remaining, _unit_cost(lot)))
     remaining = redeemed_units
     cost = ZERO
     for units, unit_cost in sellable:
@@ -115,13 +115,11 @@ def _redeem_cost(
         remaining -= take
         if remaining <= ZERO:
             break
-    if remaining > UNIT_TOLERANCE:
+    if remaining > ZERO:
         raise ValueError(
             "Redeemed units exceed the unlocked FIFO lots available for cost: "
             f"short {remaining} units."
         )
-    if remaining > ZERO and sellable:
-        cost += remaining * sellable[-1][1]
     return cost
 
 
