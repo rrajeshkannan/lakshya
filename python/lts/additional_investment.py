@@ -35,7 +35,7 @@ def investment_destinations(
     prior_investments: Sequence[AdditionalInvestment] = (),
 ) -> dict[tuple[str, str, str], tuple[str, str]]:
     """Resolve the same Purpose-dedicated destinations for both funding plans."""
-    from .allocation_cascade import new_folio_name
+    from .allocation_cascade import resolve_investment_folio
 
     projected: dict[tuple[str, str, str], dict[str, str]] = {}
     for row in slices:
@@ -50,13 +50,12 @@ def investment_destinations(
     for investor in INVESTORS:
         for purpose, isin in keys:
             key = (investor, purpose, isin)
-            existing = folio_directory.get(key)
             if key in prior:
                 folio = prior[key][0]
-            elif existing is not None and set(projected.get((investor, existing, isin), {})) <= {purpose}:
-                folio = existing
             else:
-                folio = new_folio_name(investor, purpose, isin)
+                folio = resolve_investment_folio(
+                    investor, purpose, isin, folio_directory, projected,
+                )
             purposes = projected.setdefault((investor, folio, isin), {})
             if set(purposes) - {purpose}:
                 raise ValueError("Prospective investment folio is not Purpose-dedicated.")
