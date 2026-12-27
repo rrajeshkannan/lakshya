@@ -6,14 +6,12 @@ latest FINAL/achievability evidence, then writes a compact review CSV.
 """
 from __future__ import annotations
 
-import csv
 from datetime import date, datetime
 from decimal import Decimal
-from io import StringIO
 from pathlib import Path
 
 from lfs.layout import achievability_path
-from lfs.purpose_staging.staging import _summary_rows
+from lfs.purpose_staging.staging import PURPOSE_FIELDS, _read_csv, _summary_rows, _write_csv
 from lfs.mission.achievability import required_annual_return
 from lfs.mission.models import Purpose
 
@@ -34,23 +32,6 @@ REVIEW_FIELDS = [
     "required_annual_return",
     "achievability_status",
 ]
-
-PURPOSE_FIELDS = ["name", "due", "value", "desired", "monthly_plan"]
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="", encoding="utf-8") as handle:
-        return list(csv.DictReader(handle))
-
-
-def _write_csv(path: Path, fields: list[str], rows: list[dict[str, str]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    buffer = StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=fields, lineterminator="\n")
-    writer.writeheader()
-    writer.writerows(rows)
-    path.write_text(buffer.getvalue(), encoding="utf-8")
-
 
 def _number(raw: str) -> float | None:
     text = str(raw).strip()
@@ -207,7 +188,7 @@ def refresh_review_surface(as_of: str, *, data_dir: Path = DATA_DIR, normalize_s
 
 
 
-def write_review_delta(latest: Path, destination: Path, *, previous: Path | None) -> Path:
+def write_review_delta(latest: Path, destination: Path, *, previous: list[dict[str, str]] | None) -> Path:
     """Explain the change in required return since the previous completed turn.
 
     Rates in the source are decimal fractions. Report differences in
@@ -215,7 +196,7 @@ def write_review_delta(latest: Path, destination: Path, *, previous: Path | None
     Blank evidence stays blank. INIT is a baseline, not a fabricated change.
     """
     current = {row["purpose"]: row for row in _read_csv(latest)}
-    prior = {} if previous is None else {row["purpose"]: row for row in _read_csv(previous)}
+    prior = {} if previous is None else {row["purpose"]: row for row in previous}
     if previous is not None and set(prior) != set(current):
         raise ValueError("Purpose coverage changed between review turns.")
     fields = [

@@ -71,13 +71,17 @@ def _atomic_write(path: Path, text: str) -> None:
         raise
 
 
-def _write_csv(path: Path, fields: list[str], rows: list[dict[str, Any]]) -> None:
+def _csv_text(fields: list[str], rows: list[dict[str, Any]]) -> str:
     from io import StringIO
     buffer = StringIO()
     writer = csv.DictWriter(buffer, fieldnames=fields, lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
-    _atomic_write(path, buffer.getvalue())
+    return buffer.getvalue()
+
+
+def _write_csv(path: Path, fields: list[str], rows: list[dict[str, Any]]) -> None:
+    _atomic_write(path, _csv_text(fields, rows))
 
 
 def _read_csv(path: Path) -> list[dict[str, str]]:

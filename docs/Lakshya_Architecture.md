@@ -461,7 +461,7 @@ Change these decisions only through an explicitly agreed versioned specification
 ```mermaid
 flowchart TB
     D[("Current FINAL, Purpose intent and observed capital<br/>[Store: data/]")]
-    W[("Dated review and immutable completed turns<br/>[Store: output/]")]
+    W[("Dated working review and immutable JSON turns<br/>[Store: output/]")]
     subgraph R["Purpose Staging [Python CLI]"]
         I["Validate and initialize<br/>[Python]<br/>final/publication, purpose_staging_adapter"]
         T["Apply human turn<br/>[Python, Decimal]<br/>purpose_staging/staging"]
@@ -510,7 +510,13 @@ After every turn, Achievability is recalculated against the revised capital and 
 It uses the same FINAL.
 A positive finite target may temporarily have no capital or monthly SIP during staging.
 Its status is unfunded; a required return cannot be calculated until funding returns.
-Completed turns remain in the current working history.
+Each completed turn is preserved as one versioned JSON snapshot under `simulations/`.
+It contains exact submitted CSV input, working state, and structured evidence tables.
+CSV remains the operator interface for the current review and proposed changes.
+Hashes preserve the generated table contents for byte-exact recovery of missing views.
+The pending input is retained until the snapshot is atomically published.
+Working state must match its completed snapshot before another turn or COMMIT.
+Recovery never rolls back financial allocations.
 Changes of mind are handled through another release/acquisition turn.
 
 COMMIT requires both pools to be empty and the family's explicit approval.

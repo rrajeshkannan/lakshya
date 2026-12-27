@@ -3,31 +3,20 @@
 from __future__ import annotations
 
 import argparse
-import json
 from datetime import date
 from pathlib import Path
 
 from core.hashing import sha256_file
+from core.persistence import atomic_path
 from lfs.purpose_staging.review_surface import refresh_review_surface, write_review_delta
-from lfs.purpose_staging.staging import DATA_DIR, _validate_review_sources, commit_staging, initialize_staging, run_turn
-from lfs.purpose_staging.staging_history import snapshot_current_staging, write_turn_template
-
-
-def _directory(data_dir: Path, as_of: str) -> Path:
-    date.fromisoformat(as_of)
-    return data_dir.parent / "output" / "purpose_staging" / as_of
-
-
-def _state(directory: Path) -> dict:
-    return json.loads((directory / "staging_state.json").read_text(encoding="utf-8"))
-
-
-def _snapshot_path(directory: Path, turn: int) -> Path:
-    return directory / "simulations" / f"turn_{turn:03d}"
-
-
-def _input_path(directory: Path, turn: int) -> Path:
-    return directory / "turn_inputs" / f"turn_{turn:03d}.csv"
+from lfs.purpose_staging.staging import (
+    DATA_DIR, _directory, _state, _validate_review_sources,
+    commit_staging, initialize_staging, run_turn,
+)
+from lfs.purpose_staging.staging_history import (
+    PENDING_INPUT, load_snapshot, restore_missing_review_files, snapshot_current_staging,
+    snapshot_path, validate_working_snapshot, write_turn_template,
+)
 
 
 def _publish_review(as_of: str, data_dir: Path) -> None:
@@ -36,38 +25,36 @@ def _publish_review(as_of: str, data_dir: Path) -> None:
     if state.get("status") != "STAGING":
         raise ValueError("Staging workspace is already committed.")
     turn = int(state["turn"])
-    snapshot = _snapshot_path(directory, turn)
+    snapshot = snapshot_path(directory, turn)
     latest = directory / "purpose_review_latest.csv"
     delta = directory / "purpose_review_delta_latest.csv"
     template = directory / "simulation_input_latest.csv"
+    pending = directory / PENDING_INPUT
 
     if not snapshot.exists():
-        previous = _snapshot_path(directory, turn - 1) / "purpose_review.csv" if turn else None
-        if previous is not None and not previous.is_file():
-            raise ValueError("Previous review snapshot is missing; cannot reconstruct a turn comparison.")
-        captured = _input_path(directory, turn) if turn else None
-        if captured is not None and (
-            not captured.is_file() or sha256_file(captured) != state.get("last_turn_input_sha256")
-        ):
-            raise ValueError("Completed turn input is missing or differs from its recorded hash.")
+        previous = None
+        if turn:
+            if not snapshot_path(directory, turn - 1).is_file():
+                raise ValueError("Previous review snapshot is missing; cannot reconstruct a turn comparison.")
+            previous = load_snapshot(directory, turn - 1)["tables"]["purpose_review"]["rows"]
+            if not pending.is_file() or sha256_file(pending) != state.get("last_turn_input_sha256"):
+                raise ValueError("Completed turn input is missing or differs from its recorded hash.")
         # The review is a projection: do not round or rewrite staged balances.
         refresh_review_surface(as_of, data_dir=data_dir, normalize_staged=False)
         write_review_delta(latest, delta, previous=previous)
         write_turn_template(directory)
-        # Publish the immutable snapshot last. A failed presentation can be
-        # retried with review, without replaying the financial turn.
-        snapshot_current_staging(directory, turn_input=captured)
+        # The snapshot is the review completion boundary. Keep captured input
+        # until publication succeeds, so review can retry without replaying turn.
+        snapshot_current_staging(directory, turn_input=pending if turn else None)
     else:
-        # Recover deleted presentation files from immutable history. Never
-        # overwrite a reviewer's edited next-turn template on a review retry.
-        for destination, source in (
-            (latest, snapshot / "purpose_review.csv"),
-            (delta, snapshot / "purpose_review_delta.csv"),
-        ):
-            if not destination.is_file():
-                destination.write_bytes(source.read_bytes())
+        history = load_snapshot(directory, turn)
+        validate_working_snapshot(directory, history, state)
+        restore_missing_review_files(directory, history)
         if not template.is_file():
             write_turn_template(directory)
+
+    if turn and pending.is_file() and sha256_file(pending) == state.get("last_turn_input_sha256"):
+        pending.unlink()  # Exact input is now part of the immutable JSON.
 
     print(f"Working revision: {turn}")
     print(f"Capital pool: {state['pool_capital']}")
@@ -95,6 +82,7 @@ def main(argv: list[str] | None = None, *, data_dir: Path = DATA_DIR) -> None:
     commit = sub.add_parser("commit")
     commit.add_argument("--as-of", required=True)
     args = parser.parse_args(argv)
+    date.fromisoformat(args.as_of)
     directory = _directory(data_dir, args.as_of)
     if args.command == "init":
         if directory.exists():
@@ -105,11 +93,13 @@ def main(argv: list[str] | None = None, *, data_dir: Path = DATA_DIR) -> None:
         state = _state(directory)
         if state.get("status") != "STAGING":
             raise ValueError("Staging workspace is already committed.")
-        if not _snapshot_path(directory, int(state["turn"])).is_dir():
+        current_turn = int(state["turn"])
+        if not snapshot_path(directory, current_turn).is_file():
             raise ValueError("Complete the previous review using review before applying another turn.")
-        captured = _input_path(directory, int(state["turn"]) + 1)
-        captured.parent.mkdir(parents=True, exist_ok=True)
-        captured.write_bytes(args.input.read_bytes())
+        validate_working_snapshot(directory, load_snapshot(directory, current_turn), state)
+        captured = directory / PENDING_INPUT
+        with atomic_path(captured) as temporary:
+            temporary.write_bytes(args.input.read_bytes())
         run_turn(args.as_of, captured, data_dir=data_dir,
                  additional_capital=args.additional_capital,
                  additional_monthly_sip=args.additional_monthly_sip)
