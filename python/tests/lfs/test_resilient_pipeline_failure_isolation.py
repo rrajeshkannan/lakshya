@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import lfs.mission.resilient_pipeline as pipeline
+from lfs.mission.global_composition_stage import global_inputs
 from lfs.layout import composition_candidates_path, global_survivors_path, mission_survivors_path
 from lfs.mission.durable_stage_output import write_csv_checkpoint
 
@@ -55,7 +56,7 @@ def _write_global(output: Path):
         [{"composition": "A|A=1.0"}],
         stage="global_frontier",
         as_of=AS_OF,
-        inputs=pipeline._global_inputs(),
+        inputs=global_inputs(pipeline._workspace()),
     )
 
 

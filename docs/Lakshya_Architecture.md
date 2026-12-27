@@ -344,7 +344,7 @@ flowchart TD
         I["Prepare inputs at T<br/>[Python]<br/>resilient_pipeline, LPS purpose_capital"]
         A["FUND and TEAM<br/>[Python, NumPy, pandas]<br/>mission/team_analysis"]
         B["COMPOSITION and GLOBAL<br/>[Python process pool]<br/>composition_evidence_stage, global_composition_stage"]
-        C["MISSION and trajectories<br/>[Python process pool]<br/>mission_purpose_worker, trajectory_stage"]
+        C["MISSION and trajectories<br/>[Python process pool]<br/>mission_purpose_worker, trajectory_purpose_worker"]
         E["FINAL<br/>[Python, NumPy, pandas]<br/>final/compromise_programming"]
         P["Family FINAL publication<br/>[Python]<br/>final/archival, final/publication"]
         I -->|Admitted Funds and NAV histories| A
@@ -697,6 +697,9 @@ A private copy of completed working evidence is optional.
 **Restart after interruption:** Formation can be computationally expensive.
 Completed valid calculations can be reused within the same run.
 Each Composition is computed in an isolated worker job.
+The Formation coordinator owns the execution sequence and run manifest updates.
+Purpose workers receive explicit workspace paths and the observation date.
+They read persisted input provenance rather than an in-memory run manifest.
 Its completion marker is published only after all its evidence.
 On restart, truncated or incompatible work must be recomputed.
 Preserve checkpoint seams and deterministic equality across worker counts.

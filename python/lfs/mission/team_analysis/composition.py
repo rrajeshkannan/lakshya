@@ -62,3 +62,16 @@ def composition_identity(composition: Composition) -> str:
         for isin in sorted(composition.weights)
     )
     return f"{members}|{weights}"
+
+
+def composition_from_identity(identity: str, funds_by_isin) -> Composition:
+    members_raw, weights_raw = identity.split("|", 1)
+    member_isins = [value for value in members_raw.split(",") if value]
+    weights = {}
+    for token in weights_raw.split(","):
+        isin, value = token.split("=", 1)
+        weights[isin] = float(value)
+    if set(member_isins) != set(weights):
+        raise ValueError(f"Composition identity has inconsistent members/weights: {identity}")
+    members = tuple(funds_by_isin[isin] for isin in sorted(member_isins))
+    return Composition(team=Team(members=members), weights=weights)

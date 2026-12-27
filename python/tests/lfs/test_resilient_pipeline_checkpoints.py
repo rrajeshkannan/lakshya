@@ -5,6 +5,9 @@ import pandas as pd
 import pytest
 
 import lfs.mission.resilient_pipeline as pipeline
+from lfs.mission.global_composition_stage import global_inputs
+from lfs.mission.survivor_trajectory_experiment import TRAJECTORY_CONTRACT_VERSION
+from lfs.mission.trajectory_stage import trajectory_checkpoint_valid
 from lfs.layout import (
     composition_candidates_path,
     global_survivors_path,
@@ -40,7 +43,7 @@ def _write_global_checkpoint(output: Path):
         [{"composition": "A|A=1.0"}],
         stage="global_frontier",
         as_of=AS_OF,
-        inputs=pipeline._global_inputs(),
+        inputs=global_inputs(pipeline._workspace()),
     )
 
 
@@ -86,7 +89,7 @@ def test_global_checkpoint_is_rejected_for_different_as_of(tmp_path: Path, monke
         [{"composition": "A|A=1.0"}],
         stage="global_frontier",
         as_of="2027-08-31",
-        inputs=pipeline._global_inputs(),
+        inputs=global_inputs(pipeline._workspace()),
     )
 
     with pytest.raises((ValueError, FileNotFoundError)):
@@ -126,7 +129,7 @@ def test_trajectory_checkpoint_requires_current_contract_version(tmp_path: Path,
     coverage_path = observations / "Edu_B_coverage.csv"
     old_inputs = {
         "mission_sha256": sha256_file(mission_path),
-        "trajectory_contract_version": str(pipeline.TRAJECTORY_CONTRACT_VERSION - 1),
+        "trajectory_contract_version": str(TRAJECTORY_CONTRACT_VERSION - 1),
     }
 
     write_csv_checkpoint(
@@ -144,6 +147,7 @@ def test_trajectory_checkpoint_requires_current_contract_version(tmp_path: Path,
         inputs=old_inputs,
     )
 
-    assert not pipeline._trajectory_checkpoint_valid(
-        pipeline.Purpose(name="Edu_B", capital=0.0, horizon_years=4)
+    assert not trajectory_checkpoint_valid(
+        pipeline.Purpose(name="Edu_B", capital=0.0, horizon_years=4),
+        output_dir=output, as_of=AS_OF,
     )

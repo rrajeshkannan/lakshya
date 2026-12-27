@@ -4,6 +4,9 @@ from core.hashing import sha256_file
 import pandas as pd
 
 import lfs.mission.resilient_pipeline as pipeline
+from lfs.mission.global_composition_stage import global_inputs
+from lfs.mission.survivor_trajectory_experiment import TRAJECTORY_CONTRACT_VERSION
+from lfs.mission.trajectory_stage import trajectory_checkpoint_valid
 from lfs.layout import (
     achievability_path,
     composition_candidates_path,
@@ -49,7 +52,7 @@ def _write_global(output: Path):
         [{"composition": "A|A=1.0"}],
         stage="global_frontier",
         as_of=AS_OF,
-        inputs=pipeline._global_inputs(),
+        inputs=global_inputs(pipeline._workspace()),
     )
 
 
@@ -86,7 +89,7 @@ def _write_trajectory_checkpoints(output: Path):
     coverage = observations / "Edu_B_coverage.csv"
     inputs = {
         "mission_sha256": sha256_file(mission),
-        "trajectory_contract_version": str(pipeline.TRAJECTORY_CONTRACT_VERSION),
+        "trajectory_contract_version": str(TRAJECTORY_CONTRACT_VERSION),
     }
     write_csv_checkpoint(
         trajectory,
@@ -138,7 +141,7 @@ def test_valid_trajectory_checkpoint_is_reusable(tmp_path: Path, monkeypatch):
     _write_trajectory_checkpoints(output)
 
     purpose = pipeline.Purpose(name="Edu_B", horizon_years=4, capital=0.0)
-    assert pipeline._trajectory_checkpoint_valid(purpose)
+    assert trajectory_checkpoint_valid(purpose, output_dir=output, as_of=AS_OF)
 
 
 def test_trajectory_becomes_stale_when_mission_changes(tmp_path: Path, monkeypatch):
@@ -153,7 +156,7 @@ def test_trajectory_becomes_stale_when_mission_changes(tmp_path: Path, monkeypat
     frame.to_csv(mission, index=False)
 
     purpose = pipeline.Purpose(name="Edu_B", horizon_years=4, capital=0.0)
-    assert not pipeline._trajectory_checkpoint_valid(purpose)
+    assert not trajectory_checkpoint_valid(purpose, output_dir=output, as_of=AS_OF)
 
 
 def test_trajectory_checkpoint_missing_marker_is_not_reusable(tmp_path: Path, monkeypatch):
@@ -165,7 +168,7 @@ def test_trajectory_checkpoint_missing_marker_is_not_reusable(tmp_path: Path, mo
     trajectory.with_suffix(trajectory.suffix + ".complete.json").unlink()
 
     purpose = pipeline.Purpose(name="Edu_B", horizon_years=4, capital=0.0)
-    assert not pipeline._trajectory_checkpoint_valid(purpose)
+    assert not trajectory_checkpoint_valid(purpose, output_dir=output, as_of=AS_OF)
 
 
 
@@ -201,7 +204,7 @@ def test_trajectory_job_uses_same_manifest_digest_without_position_snapshot(tmp_
     _write_global(output)
     _write_mission(output)
     purpose = pipeline.Purpose(name="Edu_B", horizon_years=4, capital=0.0)
-    jobs = pipeline._trajectory_job_stage().prepare_jobs([purpose]).jobs
+    jobs = pipeline._prepare_trajectory_jobs([purpose])
     assert jobs == [(purpose, ["A|A=1.0"])]
     assert not list(output.rglob("*_as_of_*.csv"))
 
@@ -215,8 +218,8 @@ def test_stale_mission_checkpoint_blocks_trajectory_even_if_trajectory_bytes_mat
     purpose = pipeline.Purpose(name="Edu_B", horizon_years=4, capital=0.0)
     pipeline._RUN_MANIFEST["purpose_inputs"]["source_hashes"]["fixture"] = "changed"
     pipeline._write_manifest()
-    assert pipeline._trajectory_checkpoint_valid(purpose)
-    assert pipeline._trajectory_job_stage().prepare_jobs([purpose]).jobs == []
+    assert trajectory_checkpoint_valid(purpose, output_dir=output, as_of=AS_OF)
+    assert pipeline._prepare_trajectory_jobs([purpose]) == []
 
 
 def test_changed_intent_is_not_relabelled_as_prepared_inputs(tmp_path, monkeypatch):
