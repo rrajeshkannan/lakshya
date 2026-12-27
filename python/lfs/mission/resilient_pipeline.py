@@ -265,10 +265,6 @@ def _candidate_compositions(teams):
     yield from _composition_evidence_stage().candidate_compositions(teams)
 
 
-def _scan_composition_checkpoints(teams):
-    return _composition_evidence_stage().scan_checkpoints(teams)
-
-
 def _persist_composition_evidence(teams, fund_histories, *, max_workers: int | None) -> int:
     return _composition_evidence_stage().persist_evidence(teams, fund_histories, max_workers=max_workers)
 
