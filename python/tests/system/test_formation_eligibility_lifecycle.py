@@ -48,6 +48,9 @@ def test_exclusion_skips_analysis_but_preserves_capital_and_redemption(tmp_path)
     slices = rows(data / 'lts' / 'materialized_transition_slices.csv')
     assert {r['target_isin'] for r in slices} == {'X'}
     assert sum(D(r['units']) for r in slices if r['current_isin'] == 'Y' and r['disposition'] == 'REDEEM') == D(100)
+    tax = (data / 'lts' / 'tax_preflight_report.txt').read_text()
+    assert 'REVIEW_REQUIRED: debt/other tax is not estimated.' in tax
+    assert 'TOTAL CONDITIONAL EQUITY TAX ESTIMATE: ₹0.00' in tax
     assert payload(data / 'lts' / 'manifest.json')['lot_locks_applied']
     assert (ledger.read_bytes(), positions.read_bytes()) == before
     book(root)

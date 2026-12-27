@@ -330,7 +330,7 @@ def persist_lts_artifacts(
             transactions_path=transactions_path,
             fund_scope_path=fund_scope_path,
             as_of=date.fromisoformat(as_of),
-        ))
+        ), as_of=date.fromisoformat(as_of))
         _write_text(tax_path, tax_report)
         artifacts["tax_preflight_report"] = tax_path.name
         written["tax_preflight_report"] = tax_path
@@ -529,10 +529,6 @@ def main() -> None:
     tax_path = written.get("tax_preflight_report")
     if tax_path is not None:
         print(tax_path.read_text(encoding="utf-8"), end="")
-        print(
-            "Cost basis is FIFO acquisition amount on lots the lock rules leave "
-            "sellable. Section 112A grandfathering is not applied."
-        )
     transition_manifest = _publish_transition_manifest(
         DEFAULT_TRANSITION_MANIFEST_PATH, inferred_as_of, TRANSITION_CONTRACT_VERSION, orders,
     )
@@ -547,7 +543,7 @@ def main() -> None:
     if not result.lot_locks_applied:
         attention.append("Lot locks were not applied; do not execute without reviewing lot evidence.")
     if tax_path is not None:
-        attention.append("Tax preflight is an estimate under the existing model, not assessed tax.")
+        attention.append("Tax preflight: conditional equity estimate only; verify actual tax separately.")
     if not result.cascade.additional_investments:
         attention.append("No additional lump-sum investment plan.")
     if not result.monthly_investments:

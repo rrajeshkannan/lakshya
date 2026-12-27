@@ -71,11 +71,35 @@ def test_report_uses_indian_grouping_and_the_family_total():
     text = render_tax_preflight((
         InvestorTax("Amma", Decimal("500000"), Decimal("200000")),
         InvestorTax("Appanna", Decimal("100000"), Decimal("100000")),
-    ))
+    ), as_of=AS_OF)
     assert "--- INVESTOR 1: AMMA ---" in text
     assert "--- INVESTOR 2: APPANNA ---" in text
-    assert "Annual Exemption (112A):" in text
+    assert "FY 2026-27" in text
+    assert "full allowance remains" in text
     assert format_inr(EXEMPTION) == "₹1,25,000.00"
-    assert "₹1,25,000.00" in text
-    assert "[Earmark for March 15 Advance Tax]" in text
-    assert "TOTAL ADVANCE TAX TO EARMARK ACROSS FAMILY: ₹21,875.00" in text
+    assert "not total tax liability" in text
+    assert "March 15" not in text
+    assert "TOTAL CONDITIONAL EQUITY TAX ESTIMATE: ₹21,875.00" in text
+
+
+def test_debt_gain_does_not_consume_equity_allowance():
+    mixed = InvestorTax("Amma", Decimal("600000"), Decimal("200000"),
+                        Decimal("400000"), Decimal("100000"))
+    assert mixed.gain == Decimal("400000")
+    assert mixed.equity_gain == Decimal("100000")
+    assert mixed.tax == Decimal("0.00")
+    text = render_tax_preflight((mixed,), as_of=date(2027, 3, 31))
+    assert "FY 2026-27" in text
+    assert "REVIEW_REQUIRED: debt/other tax is not estimated." in text
+    assert "TOTAL CONDITIONAL EQUITY TAX ESTIMATE: ₹0.00" in text
+
+
+def test_debt_loss_does_not_reduce_equity_scenario_and_year_rolls_over():
+    mixed = InvestorTax("Amma", Decimal("500000"), Decimal("300000"),
+                        Decimal("100000"), Decimal("150000"))
+    assert mixed.equity_gain == Decimal("250000")
+    assert mixed.tax == Decimal("15625.00")
+    text = render_tax_preflight((mixed,), as_of=date(2027, 4, 1))
+    assert "FY 2027-28" in text
+    assert "not automatically updated for later years" in text
+    assert "grandfathering" in text

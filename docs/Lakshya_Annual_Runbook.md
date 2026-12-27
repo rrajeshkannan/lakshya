@@ -357,8 +357,13 @@ Before approving, check:
 
 **REVIEW_REQUIRED or unknown purchase rules are not approval.**
 Check actual scheme rules and cash amounts before any external instruction.
-The tax estimate currently uses a fixed FY 2026–27 report and model assumptions.
-Verify the applicable year, tax rules, actual costs and gains independently before relying on it.
+The tax report derives the financial year from the observation date.
+It separates equity and debt/other proceeds, historical FIFO cost and estimated gains.
+The equity-only scenario assumes 12.5% and the full ₹1,25,000 annual allowance per investor.
+These reference parameters come from section 198 of the [Income-tax Act, 2025, as amended by Finance Act, 2026](https://www.incometaxindia.gov.in/documents/d/guest/income_tax_act_2025_as_amended_by_fa_act_2026-pdf#page=260).
+Debt/other tax requires separate review; the displayed equity subtotal is not total tax.
+Check the applicable rules and remaining allowance for the actual sale year.
+Verify actual costs, grandfathering, other gains/losses, surcharge and cess independently.
 The file remains durable for planning.
 
 Wait for successful LTS completion and copy the printed `LTS review manifest SHA-256`.
