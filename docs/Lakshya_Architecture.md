@@ -237,8 +237,10 @@ flowchart TB
 
 LPS starts with the full transaction history for each investor, not expected purchases.
 The importer checks the parsed CAS against its printed unit balances and parser warnings.
-It replaces that investor's transaction history without affecting any other investor's history.
-It then calculates that investor's physical holdings from the transaction history.
+Every scheme must start with zero units; Lakshya cannot infer missing acquisition history.
+It calculates physical holdings from the normalized Transactions.
+Both must match printed closing units per physical holding before factual publication.
+It replaces that investor's history without affecting any other investor's history.
 
 Existing Purpose allocation is preserved where the evidence makes that safe:
 

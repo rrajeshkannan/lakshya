@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 from .models import ReconciliationResult
 
@@ -44,17 +44,34 @@ def validate_parse_warnings(data: Any) -> None:
         )
 
 
-def validate_scheme_unit_balances(data: Any) -> list[ReconciliationResult]:
-    """Validate every scheme whose parsed output contains a unit balance."""
-    results: list[ReconciliationResult] = []
+def validate_scheme_unit_balances(
+    data: Any, *, investor: str,
+) -> dict[tuple[str, str, str], Decimal]:
+    """Validate full-history scheme blocks and return printed physical balances."""
+    closing_balances = {}
     for folio in data.folios:
         for scheme in folio.schemes:
+            if not scheme.isin:
+                raise ValueError(f"Scheme has no ISIN: {scheme.scheme}")
+            key = (investor, str(folio.folio), str(scheme.isin))
+            if key in closing_balances:
+                raise ValueError(f"Duplicate CAS scheme block for {key}; review the source statement.")
+            opening = Decimal(str(scheme.open))
+            closing = Decimal(str(scheme.close))
+            if not opening.is_finite() or not closing.is_finite() or closing < 0:
+                raise ValueError(f"Invalid CAS unit balance for {key}.")
+            # The ledger reconstructs from Transactions alone; opening units
+            # without their acquisition history cannot establish factual holdings.
+            if opening != 0:
+                raise ValueError(
+                    f"Non-zero CAS opening balance for {key}: {opening} units. "
+                    "Obtain a full-history CAS from the earliest investment."
+                )
             result = reconcile_unit_balance(
-                Decimal(str(scheme.open)),
-                Decimal(str(scheme.close)),
+                opening,
+                closing,
                 scheme.transactions,
             )
-            results.append(result)
             if not result.passed:
                 raise ValueError(
                     "Unit-balance reconciliation failed for "
@@ -62,4 +79,21 @@ def validate_scheme_unit_balances(data: Any) -> list[ReconciliationResult]:
                     f"computed={result.computed_closing_units} "
                     f"printed={result.printed_closing_units}"
                 )
-    return results
+            closing_balances[key] = closing
+    return closing_balances
+
+
+def validate_reconstructed_balances(
+    printed: Mapping[tuple[str, str, str], Decimal],
+    reconstructed: Mapping[tuple[str, str, str], Decimal],
+) -> None:
+    """Compare exact live units per physical holding, including missing holdings."""
+    for key in sorted(printed.keys() | reconstructed.keys()):
+        expected = printed.get(key, Decimal(0))
+        actual = reconstructed.get(key, Decimal(0))
+        if actual != expected:
+            raise ValueError(
+                f"CAS closing balance mismatch for {key}: "
+                f"printed={expected}, reconstructed={actual}. "
+                "Neither factual file has been replaced."
+            )
