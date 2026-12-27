@@ -1,4 +1,4 @@
-"""Local runner for the Lakshya CAS import proof of concept."""
+"""Import and validate a full-history CAS into the LPS factual book."""
 
 from __future__ import annotations
 

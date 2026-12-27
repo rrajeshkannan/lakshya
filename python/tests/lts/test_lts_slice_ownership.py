@@ -1,63 +1,60 @@
 from decimal import Decimal
 
 import pytest
+
 from lps.positions import Position, PositionId
-from lts.position_bridge import LtsPositionId, SliceOwnership, build_owned_positions, validate_slice_percentages
+from lts.allocation_cascade import build_allocation_cascade
+from lts.models import FormationIntentRow, TargetFormation, TransitionDisposition
+from lts.position_bridge import LtsPositionId, bridge_positions
+
+D = Decimal
 
 
-def source_position():
-    return Position(
-        id=PositionId("Amma", "F1", "INF001"),
-        units=Decimal("10"),
-        nav=Decimal("100"),
-        market_value=Decimal("1000"),
-        purpose=None,
-    )
+def split_positions():
+    return [
+        Position(PositionId("Amma", "F1", "INF001", "slice-1"), D("6.123"), D("100"),
+                 D("612.3"), "Edu_A"),
+        Position(PositionId("Amma", "F1", "INF001", "slice-2"), D("3.877"), D("100"),
+                 D("387.7"), "Retirement"),
+    ]
 
 
-def test_explicit_slice_ownership_preserves_physical_observation_and_attributes_percentages():
-    projected = build_owned_positions(
-        [source_position()],
-        [
-            SliceOwnership("Amma", "F1", "INF001", "Slice-1", "Edu_A", Decimal("60"), "MANUAL_OWNERSHIP"),
-            SliceOwnership("Amma", "F1", "INF001", "Slice-2", "Retirement", Decimal("40"), "MANUAL_OWNERSHIP"),
-        ],
-    )
-
+def test_established_slices_preserve_their_own_units_and_values():
+    source = split_positions()
+    projected = bridge_positions(source)
     assert [row.id for row in projected] == [
         LtsPositionId("Amma", "F1", "INF001", "Slice-1"),
-        LtsPositionId("Amma", "F1", "INF001", "Slice-2"),
+        LtsPositionId("Amma", "F1", "INF001", "slice-2"),
     ]
-    assert [row.percentage for row in projected] == [Decimal("60"), Decimal("40")]
-    assert all(row.units == Decimal("10") for row in projected)
-    assert all(row.market_value == Decimal("1000") for row in projected)
-    assert [row.purpose for row in projected] == ["Edu_A", "Retirement"]
+    assert [(p.units, p.nav, p.market_value, p.purpose) for p in projected] == [
+        (p.units, p.nav, p.market_value, p.purpose) for p in source
+    ]
+    assert sum(p.units for p in projected) == D(10)
+    assert sum(p.market_value for p in projected) == D(1000)
 
 
-def test_explicit_slice_ownership_rejects_non_100_percent_total():
-    with pytest.raises(ValueError, match="sum to exactly 100%"):
-        build_owned_positions(
-            [source_position()],
-            [
-                SliceOwnership("Amma", "F1", "INF001", "Slice-1", "Edu_A", Decimal("60"), "MANUAL_OWNERSHIP"),
-                SliceOwnership("Amma", "F1", "INF001", "Slice-2", "Retirement", Decimal("30"), "MANUAL_OWNERSHIP"),
-            ],
-        )
+def test_cascade_uses_one_physical_holding_for_distinct_established_slices():
+    source = split_positions()
+    formation = TargetFormation(rows=(
+        FormationIntentRow(purpose="Edu_A", isin="INF001", target_capital=D("612.3"), target_weight=D(1)),
+        FormationIntentRow(purpose="Retirement", isin="INF001", target_capital=D("387.7"), target_weight=D(1)),
+    ))
+    plan = build_allocation_cascade(bridge_positions(source), formation, existing_positions=source)
+    assert {s.purpose: s.units for s in plan.slices} == {"Edu_A": D("6.123"), "Retirement": D("3.877")}
+    assert sum(s.market_value for s in plan.slices) == D(1000)
+    assert sum(s.percentage for s in plan.materialized_slices) == D(100)
+    assert all(s.disposition == TransitionDisposition.RETAIN for s in plan.slices)
 
 
-def test_explicit_slice_ownership_rejects_missing_physical_holding_ownership():
-    with pytest.raises(ValueError, match="Missing Slice ownership"):
-        build_owned_positions([source_position()], [])
-
-
-def test_slice_percentage_validator_rejects_duplicate_identity():
-    from lts.position_bridge import LtsPosition
-
-    row = LtsPosition(
-        id=LtsPositionId("Amma", "F1", "INF001", "Slice-2"),
-        units=Decimal("10"),
-        market_value=Decimal("1000"),
-        percentage=Decimal("50"),
-    )
+def test_bridge_rejects_duplicate_slice_identity():
+    source = split_positions()
     with pytest.raises(ValueError, match="Duplicate LTS Position identity"):
-        validate_slice_percentages([row, row])
+        bridge_positions([source[0], source[0]])
+
+
+def test_bridge_rejects_duplicate_primary_slice_under_legacy_spelling():
+    source = split_positions()[0]
+    alternate = Position(PositionId("Amma", "F1", "INF001", "Slice-1"),
+                         source.units, source.nav, source.market_value, source.purpose)
+    with pytest.raises(ValueError, match="Duplicate LTS Position identity"):
+        bridge_positions([source, alternate])

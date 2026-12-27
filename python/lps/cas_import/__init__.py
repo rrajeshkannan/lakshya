@@ -1,1 +1,1 @@
-"""Lakshya CAS import proof of concept."""
+"""Lakshya LPS CAS import boundary."""
