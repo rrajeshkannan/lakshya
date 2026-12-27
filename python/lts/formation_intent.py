@@ -13,34 +13,20 @@ from __future__ import annotations
 import csv
 from decimal import Decimal
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Mapping
 
-from lps.positions import Position
-from lps.purpose_capital import aggregate_purpose_capital, complete_purpose_capital, exact_purpose_capital_from_positions
+from lps.purpose_capital import complete_purpose_capital
 from lts.models import FormationIntentRow, TargetFormation
 from lts.purpose_allocation import validate_purpose_target_allocation
 
 
 PURPOSE_FIELDS = {"name", "due", "desired", "monthly_plan"}
-POSITION_FIELDS = {
-    "investor",
-    "folio",
-    "isin",
-    "units",
-    "nav",
-    "market_value",
-    "purpose",
-}
 SUMMARY_FIELDS = {"purpose", "primary_winner"}
 
 
 def _read_csv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="", encoding="utf-8") as handle:
         return list(csv.DictReader(handle))
-
-
-# Keep the existing runner import working until its public consumer migration.
-_purpose_capital_from_positions = aggregate_purpose_capital
 
 
 def _purpose_state(purposes_path: Path) -> dict[str, dict[str, str]]:
@@ -100,32 +86,24 @@ def _weights_from_identity(identity: str) -> dict[str, Decimal]:
 def build_formation_intent(
     *,
     purposes_path: Path,
-    positions_path: Path,
     purpose_summaries_path: Path,
-    current_positions: Sequence[Position] | None = None,
-    reviewed_capital: Mapping[str, Decimal] | None = None,
+    current_capital: Mapping[str, Decimal],
+    reviewed_capital: Mapping[str, Decimal],
     additional_capital: Decimal = Decimal("0"),
 ) -> TargetFormation:
     """Build Formation Intent without re-solving FINAL.
 
-    Reviewed capital is the committed LFS TARGET. Without it, this low-level
-    builder uses factual CURRENT capital (legacy/no-redistribution only).
+    TARGET capital comes from the committed Purpose Staging decision.
+    CURRENT capital is used only to validate conservation of that decision.
     The production runner validates the durable reviewed-capital contract.
     """
 
     purposes = _purpose_state(purposes_path)
-    capital = (
-        _purpose_capital_from_positions(current_positions)
-        if current_positions is not None
-        else exact_purpose_capital_from_positions(positions_path)
-    )
-    capital = complete_purpose_capital(capital, purposes)
-    if reviewed_capital is not None:
-        if set(reviewed_capital) != set(purposes):
-            raise ValueError("Reviewed, CURRENT and intent Purpose coverage differs.")
-        if sum(reviewed_capital.values(), Decimal("0")) != sum(capital.values(), Decimal("0")) + additional_capital:
-            raise ValueError("Reviewed TARGET does not conserve CURRENT capital plus additional funding.")
-        capital = dict(reviewed_capital)
+    capital = complete_purpose_capital(current_capital, purposes)
+    if set(reviewed_capital) != set(purposes):
+        raise ValueError("Reviewed, CURRENT and intent Purpose coverage differs.")
+    if sum(reviewed_capital.values(), Decimal("0")) != sum(capital.values(), Decimal("0")) + additional_capital:
+        raise ValueError("Reviewed TARGET does not conserve CURRENT capital plus additional funding.")
     winners = _selected_compositions(purpose_summaries_path)
 
     if set(winners) != set(purposes):
@@ -142,7 +120,7 @@ def build_formation_intent(
                 FormationIntentRow(
                     purpose=purpose,
                     isin=isin,
-                    target_capital=capital[purpose],
+                    target_capital=reviewed_capital[purpose],
                     target_weight=weight,
                 )
             )

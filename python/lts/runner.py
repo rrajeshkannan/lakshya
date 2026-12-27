@@ -11,13 +11,13 @@ from decimal import Decimal
 from pathlib import Path
 
 from lps.funds_in_scope import load_fund_scope_rows, validate_scope_covers_positions
-from lfs.final.publication import has_formation_provenance
 from lfs.layout import purpose_intent_path
 from lfs.reviewed_capital import load_reviewed_capital, reviewed_capital_path
 from core.hashing import sha256_file
 from core.persistence import write_text_atomic
 from lps.position_persistence import read_positions
 from lps.positions import validate_physical_book
+from lps.purpose_capital import aggregate_purpose_capital
 from lps.transaction_persistence import read_transactions
 
 from .allocation_cascade import (
@@ -39,7 +39,7 @@ from .tax_preflight import investor_tax_from_slices, render_tax_preflight
 from .additional_investment import AdditionalInvestment, export_additional_investments_csv
 from .monthly_investment import build_monthly_investments, export_monthly_investments_csv, load_monthly_commitments
 from .current_input import CurrentInput, classify_current_positions
-from .formation_intent import build_formation_intent, _purpose_capital_from_positions
+from .formation_intent import build_formation_intent
 from .fund_metadata import FundClassification, classify_scope_row
 from .models import TargetFormation
 from .purchase_constraints import KINDS, assess_amount, load_purchase_rules, purchase_preflight
@@ -75,11 +75,11 @@ class LtsRunResult:
     current_input: CurrentInput
     formation: TargetFormation
     cascade: AllocationCascade
-    as_of: date | None
+    as_of: date
     lot_locks_applied: bool
     slice_rows: tuple[dict[str, str], ...]
     playbook: tuple[ExecutionPlaybookRow, ...]
-    reviewed_capital_sha256: str | None = None
+    reviewed_capital_sha256: str
     monthly_investments: tuple[AdditionalInvestment, ...] = ()
     source_hashes: dict[str, str] = field(default_factory=dict)
     purchase_preflight: dict | None = None
@@ -124,7 +124,6 @@ def run_lts_transition(
     purpose_summaries_path: Path = DEFAULT_PURPOSE_SUMMARIES_PATH,
     fund_scope_path: Path = DEFAULT_FUND_SCOPE_PATH,
     as_of: date | None = None,
-    allow_legacy_current_capital: bool = False,
     purchase_constraints_path: Path | None = None,
 ) -> LtsRunResult:
     sources = {
@@ -150,36 +149,16 @@ def run_lts_transition(
     if positions_path == DEFAULT_POSITIONS_PATH and not transactions_path.is_file():
         raise FileNotFoundError("Production LTS requires the Transaction ledger for lot locks.")
     lot_locks_applied = classifications is not None and transactions_path.is_file()
-    valuation_date = as_of
-    if lot_locks_applied and valuation_date is None:
-        valuation_date = date.fromisoformat(_infer_as_of(purpose_summaries_path))
-    publication = reviewed_capital_path(purpose_summaries_path.parent)
-    reviewed = None
-    reviewed_hash = None
-    additional_capital = Decimal("0")
-    if not publication.is_file() and allow_legacy_current_capital:
-        if has_formation_provenance(purpose_summaries_path.parent.parent):
-            raise ValueError("Missing reviewed capital for an existing Formation; legacy mode is not applicable.")
-        # A missing new-contract publication is not a legacy archive.
-        # Fixture callers without an as-of retain their explicit legacy path.
-        legacy_as_of = valuation_date.isoformat() if valuation_date is not None else None
-        if legacy_as_of is not None:
-            state_path = purpose_summaries_path.parent.parent.parent / "output" / "purpose_staging" / legacy_as_of / "staging_state.json"
-            if state_path.is_file():
-                state = json.loads(state_path.read_text(encoding="utf-8"))
-                if state.get("status") != "COMMITTED" or state.get("schema_version", 0) >= 3:
-                    raise ValueError("Missing reviewed capital for an existing review; legacy mode is not applicable.")
-    use_reviewed_capital = publication.is_file() or not allow_legacy_current_capital
-    if use_reviewed_capital:
-        if not publication.is_file():
-            raise FileNotFoundError("Committed reviewed capital missing; complete Purpose Staging or explicitly request legacy CURRENT capital.")
-        summary_as_of = _infer_as_of(purpose_summaries_path)
-        if valuation_date is not None and valuation_date.isoformat() != summary_as_of:
-            raise ValueError("Transition as-of differs from FINAL summary.")
-        valuation_date = date.fromisoformat(summary_as_of)
-        workspace = purpose_summaries_path.parent.parent.parent / "output" / "purpose_staging" / summary_as_of / "staging_state.json"
-        if workspace.is_file() and json.loads(workspace.read_text(encoding="utf-8")).get("status") != "COMMITTED":
-            raise ValueError("Purpose Staging has an uncommitted review.")
+    publication = sources["reviewed_capital"]
+    if not publication.is_file():
+        raise FileNotFoundError("Committed reviewed capital missing; complete Purpose Staging.")
+    summary_as_of = _infer_as_of(purpose_summaries_path)
+    valuation_date = date.fromisoformat(summary_as_of)
+    if as_of is not None and as_of != valuation_date:
+        raise ValueError("Transition as-of differs from FINAL summary.")
+    workspace = purpose_summaries_path.parent.parent.parent / "output" / "purpose_staging" / summary_as_of / "staging_state.json"
+    if workspace.is_file() and json.loads(workspace.read_text(encoding="utf-8")).get("status") != "COMMITTED":
+        raise ValueError("Purpose Staging has an uncommitted review.")
     # Physical facts must agree before deriving lots or planning any trades.
     # Hash stability alone does not establish consistency between two files:
     # interrupted CAS publication can leave each file stable but mismatched.
@@ -191,21 +170,20 @@ def run_lts_transition(
             persisted_positions, transactions,
             mismatch_message="Position units disagree with the Transaction ledger; reconcile LPS before planning.",
         )
-    if use_reviewed_capital:
-        reviewed = load_reviewed_capital(
-            publication, as_of=summary_as_of, purposes_path=purposes_path,
-            positions_path=positions_path, summary_path=purpose_summaries_path,
-            current=_purpose_capital_from_positions(current_input.active_positions),
-            transactions_path=transactions_path, fund_scope_path=fund_scope_path,
-            require_formation_evidence=positions_path == DEFAULT_POSITIONS_PATH,
-        )
-        additional_capital = sum(reviewed.values(), Decimal("0")) - sum(_purpose_capital_from_positions(current_input.active_positions).values(), Decimal("0"))
-        reviewed_hash = sha256_file(publication)
+    current_capital = aggregate_purpose_capital(current_input.active_positions)
+    reviewed = load_reviewed_capital(
+        publication, as_of=summary_as_of, purposes_path=purposes_path,
+        positions_path=positions_path, summary_path=purpose_summaries_path,
+        current=current_capital,
+        transactions_path=transactions_path, fund_scope_path=fund_scope_path,
+        require_formation_evidence=positions_path == DEFAULT_POSITIONS_PATH,
+    )
+    additional_capital = sum(reviewed.values(), Decimal("0")) - sum(current_capital.values(), Decimal("0"))
+    reviewed_hash = sha256_file(publication)
     formation = build_formation_intent(
         purposes_path=purposes_path,
-        positions_path=positions_path,
         purpose_summaries_path=purpose_summaries_path,
-        current_positions=current_input.active_positions,
+        current_capital=current_capital,
         reviewed_capital=reviewed,
         additional_capital=additional_capital,
     )
@@ -218,20 +196,15 @@ def run_lts_transition(
         existing_positions=persisted_positions,
         additional_capital=additional_capital,
     )
-    # A legacy replay has no reviewed monthly commitment authority.
-    monthly_investments = (
-        build_monthly_investments(
-            formation, load_monthly_commitments(purposes_path), cascade.slices,
-            build_folio_directory(persisted_positions), cascade.additional_investments,
-        ) if reviewed_hash is not None else ()
+    monthly_investments = build_monthly_investments(
+        formation, load_monthly_commitments(purposes_path), cascade.slices,
+        build_folio_directory(persisted_positions), cascade.additional_investments,
     )
     # Use the same validated execution quantities for every consumer.
     slice_rows = materialized_transition_rows(cascade.materialized_slices)
     playbook = build_execution_playbook(slice_rows)
     preflight = None
     if purchase_constraints_path is not None:
-        if valuation_date is None:
-            valuation_date = date.fromisoformat(_infer_as_of(purpose_summaries_path))
         preflight = purchase_preflight(
             rules=load_purchase_rules(purchase_constraints_path), as_of=valuation_date,
             slices=cascade.slices, additional=cascade.additional_investments,
@@ -296,7 +269,7 @@ def _write_manifest(
         "review_count": len(result.cascade.review),
         "locked_slice_count": len(locked),
         "lot_locks_applied": result.lot_locks_applied,
-        "capital_source": "reviewed" if result.reviewed_capital_sha256 else "legacy_current",
+        "capital_source": "reviewed",
         "reviewed_capital_sha256": result.reviewed_capital_sha256,
         "portfolio_market_value": format(_portfolio_value(result), "f"),
         "additional_capital": format(sum((row.amount for row in result.cascade.additional_investments), Decimal("0")), "f"),
@@ -506,7 +479,6 @@ def _publish_transition_manifest(destination: Path, as_of: str, contract_version
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--as-of", help="Optional valuation boundary; normally inferred from LFS summaries.")
-    parser.add_argument("--legacy-current-capital", action="store_true", help="Explicitly use CURRENT capital for a pre-reviewed-capital archive when no publication exists.")
     parser.add_argument("--purchase-constraints", type=Path, default=DEFAULT_PURCHASE_CONSTRAINTS_PATH,
                         help="Dated reviewed scheme rules for the selected execution channel.")
     parser.add_argument("--check-investment", nargs=3, metavar=("ISIN", "KIND", "AMOUNT"),
@@ -533,9 +505,9 @@ def main() -> None:
         raise ValueError(
             f"Explicit --as-of {args.as_of} disagrees with the LFS summary boundary {inferred_as_of}."
         )
-    result = run_lts_transition(as_of=date.fromisoformat(inferred_as_of), allow_legacy_current_capital=args.legacy_current_capital,
+    result = run_lts_transition(as_of=date.fromisoformat(inferred_as_of),
                                 purchase_constraints_path=args.purchase_constraints)
-    print(f"Capital source: {'reviewed' if result.reviewed_capital_sha256 else 'legacy CURRENT'}")
+    print("Capital source: reviewed")
     # Protect the outstanding order book BEFORE overwriting reviewed LTS artifacts.
     orders = _orders_from_playbook_rows(execution_playbook_csv_rows(result.playbook))
     _existing_proposal_matches(DEFAULT_TRANSITION_MANIFEST_PATH, inferred_as_of,
