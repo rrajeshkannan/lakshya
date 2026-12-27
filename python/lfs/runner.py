@@ -19,6 +19,7 @@ from lfs.final.compromise_programming import (
     analyze_purpose,
     write_analysis,
 )
+from core.operator_output import display_path, outcome, run_cli
 from core.hashing import sha256_file
 from lfs.layout import (
     final_checkpoint_path,
@@ -220,10 +221,23 @@ def main() -> None:
     )
     publish_final_review(data_dir=LFS_DATA_DIR.parent, output_dir=OUTPUT_DIR,
                          as_of=args.as_of, selected_purposes=selected_purposes)
-    for path in archived:
-        print(path.relative_to(PROJECT_ROOT))
-    print(f"lfs_manifest: {lfs_manifest_path(LFS_DATA_DIR.parent).relative_to(PROJECT_ROOT)}")
+    whole_family = set(selected_purposes) == declared_names(purpose_intent_path(LFS_DATA_DIR.parent), "name")
+    inspect = [display_path(path, PROJECT_ROOT) for path in archived]
+    inspect.extend([display_path(lfs_manifest_path(LFS_DATA_DIR.parent), PROJECT_ROOT),
+                    "output/goals/ — detailed evidence per Purpose",
+                    "output/.runtime/formation_pipeline.log — detailed progress"])
+    if whole_family:
+        outcome(f"Whole-family FINAL published for {len(selected_purposes)} Purposes at {args.as_of}.",
+                attention=["Review frozen FINAL compositions; funding is not yet approved."],
+                inspect=inspect,
+                next_step=f"python -m lfs.review_runner init --as-of {args.as_of}")
+    else:
+        outcome(f"FINAL analysis completed for {len(selected_purposes)} selected Purposes at {args.as_of}.",
+                attention=["Partial analysis only; no whole-family FINAL publication or staging approval."],
+                inspect=inspect,
+                next_step=f"Run python -m lfs.runner --as-of {args.as_of} for the complete family before staging.")
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(main, root=PROJECT_ROOT, runner="lfs",
+            next_step="Resolve the issue using Step 3; resume or retry Formation before staging.")

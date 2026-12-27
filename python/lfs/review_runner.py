@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import shlex
 from datetime import date
 from pathlib import Path
 
+from core.operator_output import display_path, outcome, run_cli
 from core.hashing import sha256_file
 from core.persistence import atomic_path
-from lfs.purpose_staging.review_surface import refresh_review_surface, write_review_delta
+from lfs.purpose_staging.review_surface import APPROVED_REVIEW_FILENAME, refresh_review_surface, write_review_delta
 from lfs.purpose_staging.staging import (
-    DATA_DIR, _directory, _state, _validate_review_sources,
+    DATA_DIR, EPSILON, _directory, _read_csv, _state, _validate_review_sources,
     commit_staging, initialize_staging, run_turn,
 )
 from lfs.purpose_staging.staging_history import (
@@ -59,15 +61,36 @@ def _publish_review(as_of: str, data_dir: Path, *, show_summary: bool = True) ->
     if not show_summary:
         return
 
+    root = data_dir.parent
     print(f"Working revision: {turn}")
-    print(f"Capital pool: {state['pool_capital']}")
-    print(f"Monthly SIP pool: {state['pool_monthly_sip']}")
-    print(f"Additional lump-sum commitment: {state['additional_capital']}")
-    print(f"Additional monthly SIP commitment: {state['additional_monthly_sip']}")
-    print(f"Review: {latest}")
-    print(f"Change since previous turn: {delta}")
-    print(f"Next turn input: {template}")
-    print(f"Immutable snapshot: {snapshot}")
+    print(f"Capital pool: {float(state['pool_capital']):.2f}")
+    print(f"Monthly SIP pool: {float(state['pool_monthly_sip']):.2f}")
+    print(f"Additional lump-sum commitment: {float(state['additional_capital']):.2f}")
+    print(f"Additional monthly SIP commitment: {float(state['additional_monthly_sip']):.2f}")
+    review_rows = load_snapshot(directory, turn)["tables"]["purpose_review"]["rows"]
+    attention = _review_attention(review_rows, "achievability_status")
+    balances_remain = any(abs(float(state[key])) > EPSILON for key in ("pool_capital", "pool_monthly_sip"))
+    unfunded = any(row["achievability_status"] == "unfunded" for row in review_rows)
+    if balances_remain:
+        attention.append("Common pools must be fully allocated before committing.")
+    if unfunded:
+        attention.append("Fund every positive finite target before committing.")
+    next_input = display_path(template, root)
+    next_step = (f"Edit the next-turn input, then run:\n  python -m lfs.review_runner turn "
+                 f"--as-of {as_of} --input {shlex.quote(next_input)}")
+    if not balances_remain and not unfunded:
+        next_step += (f"\n  Or, if the family approves this review, run:\n  python -m lfs.review_runner commit "
+                      f"--as-of {as_of}")
+    outcome(f"Purpose review revision {turn} ready at {as_of}; no funding changes committed.",
+            attention=attention, inspect=[f"Review: {display_path(latest, root)}",
+                f"Change since previous turn: {display_path(delta, root)}",
+                f"Next turn input: {next_input}", f"Immutable snapshot: {display_path(snapshot, root)}"],
+            next_step=next_step)
+
+
+def _review_attention(rows, status_field):
+    return [f"{row['purpose']}: {row[status_field]}" for row in rows
+            if row[status_field] in {"unfunded", "beyond_observed_terrain", "insufficient_evidence"}]
 
 
 def main(argv: list[str] | None = None, *, data_dir: Path = DATA_DIR) -> None:
@@ -113,10 +136,15 @@ def main(argv: list[str] | None = None, *, data_dir: Path = DATA_DIR) -> None:
     else:
         _publish_review(args.as_of, data_dir, show_summary=False)
         intent = commit_staging(args.as_of, data_dir=data_dir)
-        print(f"Purpose Staging committed for {args.as_of}.")
-        print(f"Approved Purpose intent: {intent}")
-        print(f"Reviewed TARGET: {data_dir / 'lfs' / 'reviewed_capital.json'}")
+        report = data_dir / "lfs" / APPROVED_REVIEW_FILENAME
+        outcome(f"Purpose Staging committed for {args.as_of}.",
+                attention=_review_attention(_read_csv(report), "achievability_approved"),
+                inspect=[display_path(report, data_dir.parent) + " — approved before/after review",
+                         display_path(intent, data_dir.parent) + " — approved Purpose intent",
+                         display_path(data_dir / "lfs" / "reviewed_capital.json", data_dir.parent) + " — exact TARGET"],
+                next_step=f"Generate proposals (not trades):\n  python -m lts.runner --as-of {args.as_of}")
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(main, root=DATA_DIR.parent, runner="purpose_staging",
+            next_step="Resolve the issue using Steps 4–5 or the interruption guidance; no LTS until committed.")

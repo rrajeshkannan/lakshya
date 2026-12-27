@@ -119,7 +119,7 @@ The shared `core` Python library supplies common utilities within each applicati
 | LPS CAS import (`lps.cas_import.runner`) | CAS PDFs from `input/`, previous accepted holdings and transactions | Actual transactions and units in `data/lps/`; flags unresolved attribution |
 | LPS Observation (`lps.runner`) | Imported book, mfapi.in NAV history, prior order and attribution evidence | Valued holdings, NAV history and reconciled/accepted attribution in `data/` |
 | LFS Formation (`lfs.runner`) | Admitted funds, NAV history, goal details, capital currently assigned to each Purpose | One selected fund mix (FINAL) per Purpose in `data/lfs/`; detailed analytical evidence in `output/` |
-| LFS Purpose Staging (`lfs.review_runner`) | Current FINAL and existing Purpose capital and monthly commitments | Human-approved revised funding in `data/lfs/`; review turns in `output/` |
+| LFS Purpose Staging (`lfs.review_runner`) | Current FINAL and existing Purpose capital and monthly commitments | Human-approved revised funding and final Purpose review in `data/lfs/`; review turns in `output/` |
 | LTS Transition (`lts.runner`) | Actual holdings and transactions from LPS. Committed funding and FINAL from LFS. Reviewed scheme constraints. | Retention, redemption, investment and SIP plans in `data/`. Tax estimate and order lineage in `data/`. Review working files in `output/`. |
 
 LTS needs evidence from both LPS and LFS to plan a transition.
@@ -526,6 +526,14 @@ Until then, the review is working state, not an instruction to LTS.
 `reviewed_capital.json` preserves exact TARGET amounts using the LPS valuation residual policy.
 It also records source hashes, revision, commitment totals and `COMMITTED` status.
 A PREPARING or stale publication cannot authorize LTS.
+The commit also publishes `approved_purpose_review.csv`.
+This is a human-readable dated projection of verified current and approved funding,
+the selected FINAL and before/after Achievability.
+The committed marker records the report hash.
+The report uses rounded display amounts and percentages, not exact hand-off values.
+LTS consumes reviewed capital, not the report.
+Only the latest approved review is durable in the active folder;
+turns remain transient and earlier approvals are retained in the private annual archive.
 
 A review with no changes preserves the exact observed capital.
 A fully released Purpose has zero committed capital.
@@ -689,7 +697,7 @@ The family versions durable outcomes privately.
 | `input/` | Original private CAS evidence; never commit it or passwords. |
 | `data/nav/` | Durable observed historical NAVs, not a disposable calculation cache. |
 | `data/lps/` | Durable factual Transactions/Positions, reviewer scope/constraints, transition manifest and settlement mapping. `attribution_acceptances/` is private durable evidence (Git-ignored). |
-| `data/lfs/` | Purpose intent, current FINAL archive, reviewed capital and manifest. The manifest currently contains run metadata and publication provenance. These are durable decisions and hand-off evidence. |
+| `data/lfs/` | Purpose intent, current FINAL archive, reviewed capital, approved Purpose review and manifest. The manifest currently contains run metadata and publication provenance. These are durable decisions and hand-off evidence. |
 | `data/lts/` | Durable reviewed materialized slices, cascade explanation and execution playbook. Separate optional investment and monthly plans, tax estimate and manifest. |
 | `output/` | Transient fingerprints, stage/frontier CSVs, per-Purpose evidence, audit/logs, `.runtime`, checkpoints, local review inputs and turn history. |
 
@@ -699,6 +707,8 @@ Clear completed `output/` contents **only before the first CAS import of each fr
 The clearance includes hidden files.
 Never clear it between applications, review turns or retries.
 A private copy of completed working evidence is optional.
+Annual runners summarize what completed, outstanding attention, files to inspect and the next action.
+Expected CLI state and input errors record diagnostic details in transient `output/.runtime/`.
 
 **Restart after interruption:** Formation can be computationally expensive.
 Completed valid calculations can be reused within the same run.

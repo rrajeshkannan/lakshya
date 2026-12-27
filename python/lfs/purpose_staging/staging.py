@@ -565,6 +565,14 @@ def commit_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
         purpose = replace(_purpose(row, date.fromisoformat(as_of)), capital=float(target[name]))
         if purpose.is_unfunded:
             raise ValueError(f"Purpose {name} has a positive target but no capital or monthly funding; assign funding before commit.")
+    # Use validated source intent and exact TARGET, not editable presentation files.
+    from .review_surface import APPROVED_REVIEW_FILENAME, approved_review_csv
+    report = data_dir / "lfs" / APPROVED_REVIEW_FILENAME
+    report_text = approved_review_csv(
+        as_of, data_dir=data_dir, before=load_intent_rows(authoritative, positions_path),
+        staged=staged_rows, current=current, target=target,
+        allow_missing=not state.get("final_publication_sha256"),
+    )
     publication = reviewed_capital_path(data_dir / "lfs")
     payload = {
         # Normalized synthetic/legacy reviews have no Formation publication.
@@ -601,12 +609,14 @@ def commit_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
     # Invalidate any previous publication before changing the intent file.
     # An interrupted multi-file commit is visible and cannot be consumed.
     _atomic_write(publication, json.dumps(payload, indent=2, sort_keys=True) + "\n")
+    _atomic_write(report, report_text)
     _write_csv(authoritative, INTENT_FIELDS, intent_rows)
     state["status"] = "COMMITTED"
     state["committed_working_revision"] = state["working_revision"]
     state["committed_source_sha256"] = sha256_file(authoritative)
     _atomic_write(directory / "staging_state.json", json.dumps(state, indent=2, sort_keys=True) + "\n")
-    payload.update(status="COMMITTED", purpose_intent_sha256=state["committed_source_sha256"])
+    payload.update(status="COMMITTED", purpose_intent_sha256=state["committed_source_sha256"],
+                   approved_purpose_review_sha256=sha256_file(report))
     _atomic_write(publication, json.dumps(payload, indent=2, sort_keys=True) + "\n")
     with (directory / "staging.log").open("a", encoding="utf-8") as handle:
         handle.write(f"COMMIT as_of={as_of} source={authoritative}\n")

@@ -362,7 +362,9 @@ def test_stale_and_partial_formation_cannot_authorize_family_review(workspace):
     cli(root, "lfs.review_runner", "init", "--as-of", AS_OF, error="changed since MISSION")
     assert not (root / "output" / "purpose_staging" / AS_OF).exists()
     intent.write_bytes(original)
-    formation(root, "--resume-from", "mission", "--purposes", "Education")
+    partial_output = formation(root, "--resume-from", "mission", "--purposes", "Education")
+    assert "Partial analysis only" in partial_output
+    assert "no whole-family FINAL publication" in partial_output
     cli(root, "lfs.review_runner", "init", "--as-of", AS_OF, error="publication missing")
     assert not (root / "output" / "purpose_staging" / AS_OF).exists()
 

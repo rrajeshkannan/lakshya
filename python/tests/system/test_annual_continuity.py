@@ -43,12 +43,16 @@ def test_two_annual_cycles_and_explicit_purpose_closure(tmp_path, discard_output
     data = root / "data"
     lps, lfs, lts = (data / name for name in ("lps", "lfs", "lts"))
     intent, summary = lfs / "purpose.csv", lfs / "purpose_summaries.csv"
+    approved_review = lfs / "approved_purpose_review.csv"
     positions, ledger = lps / "positions.csv", lps / "transactions.csv"
     transition, mapping = lps / "transition_manifest.json", lps / "settlement_mapping.csv"
     archive = root / "private_archive" / AS_OF
     formation(root)
     cli(root, "lfs.review_runner", "init", "--as-of", AS_OF)
     cli(root, "lfs.review_runner", "commit", "--as-of", AS_OF)
+    first_review = approved_review.read_bytes()
+    assert {r["as_of"] for r in rows(approved_review)} == {AS_OF}
+    assert all(r["capital_change_inr"] == "0.00" for r in rows(approved_review))
     cli(root, "lts.runner", "--as-of", AS_OF)
     orders = payload(transition)["orders"]
     assert len(orders) == 2
@@ -88,7 +92,7 @@ def test_two_annual_cycles_and_explicit_purpose_closure(tmp_path, discard_output
     assert all(o["status"] == "SETTLED" for o in payload(transition)["orders"])
     old_orders = transition.read_bytes()
     old_plan = {p.name: p.read_bytes() for p in lts.iterdir() if p.is_file()}
-    for item in (summary, intent, lfs / "manifest.json", lfs / "reviewed_capital.json", positions, ledger, transition, mapping):
+    for item in (summary, intent, approved_review, lfs / "manifest.json", lfs / "reviewed_capital.json", positions, ledger, transition, mapping):
         archive_file(item, archive)
     shutil.copytree(lts, archive / "lts")
     original_review = root / "output" / "purpose_staging" / AS_OF
@@ -174,6 +178,7 @@ def test_two_annual_cycles_and_explicit_purpose_closure(tmp_path, discard_output
         assert sha256_file(archive / "output" / "purpose_staging" / AS_OF / "staging_state.json") == original_review_hash
     cli(root, "lts.runner", "--as-of", YEAR2, error="Reviewed capital as-of differs")
     cli(root, "lfs.review_runner", "init", "--as-of", YEAR2)
+    assert approved_review.read_bytes() == first_review
     review = root / "output" / "purpose_staging" / YEAR2
     state = payload(review / "staging_state.json")
     assert {k: D(v) for k, v in state["working_capital"].items()} == {
@@ -189,6 +194,9 @@ def test_two_annual_cycles_and_explicit_purpose_closure(tmp_path, discard_output
     cli(root, "lfs.review_runner", "turn", "--as-of", YEAR2, "--input", turn)
     cli(root, "lfs.review_runner", "commit", "--as-of", YEAR2)
     committed = payload(lfs / "reviewed_capital.json")
+    assert {r["as_of"] for r in rows(approved_review)} == {YEAR2}
+    assert committed["approved_purpose_review_sha256"] == sha256_file(approved_review)
+    assert (archive / approved_review.name).read_bytes() == first_review
     assert {k: D(v) for k, v in committed["target_capital"].items()} == {
         "Education": D(0), "Retirement": D(16800)}
     # Even closed orders cannot silently be replaced by a new annual plan.

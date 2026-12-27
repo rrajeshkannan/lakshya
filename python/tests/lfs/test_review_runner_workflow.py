@@ -378,7 +378,7 @@ def test_corrupt_completed_snapshot_blocks_review_and_next_turn(tmp_path, corrup
     path = directory / "simulations" / "turn_001.json"
     payload = load_snapshot(directory, 1)
     if corruption == "table":
-        payload["tables"]["purpose_review"]["rows"][0]["current_corpus"] = "12345"
+        payload["tables"]["purpose_review"]["rows"][0]["staged_capital"] = "12345"
     else:
         payload["simulation_input"]["csv_text"] += "\n"
     path.write_text(json.dumps(payload))
