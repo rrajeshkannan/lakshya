@@ -21,7 +21,8 @@ LPS state.
    in that fund goes to the other investor.
 5. Resolve ``target_folio``. Retained lots keep their current folio. A
    reinvestment reuses a folio only when that folio is already dedicated to
-   the same ``(target investor, purpose, target ISIN)``. Every other
+   the same ``(target investor, purpose, target ISIN)`` and remains compatible
+   with retained attribution. Every other
    reinvestment gets ``NEW_FOLIO_<INVESTOR>_<PURPOSE>_<ISIN_SUFFIX>``, so
    one folio is not a pool for several goals.
 6. Number ``target_slice`` on ``(target_investor, target_folio, target_isin)``.
@@ -33,11 +34,11 @@ from __future__ import annotations
 
 import csv
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
-from decimal import Decimal, ROUND_DOWN, ROUND_HALF_EVEN
+from decimal import Decimal, ROUND_CEILING, ROUND_DOWN, ROUND_HALF_EVEN
 from io import StringIO
-from typing import Mapping, Sequence
+from typing import Collection, Mapping, Sequence
 
 from lps.positions import Position, PositionId
 from lps.transactions import Transaction
@@ -295,22 +296,15 @@ def _portions_for_holding(
             f"{holding.investor}/{holding.folio}/{holding.isin}."
         )
 
-    if lot_units == holding.units:
-        scaled = dict(locked_by_reason)
-        unlocked_units = unlocked
-    else:
-        scaled = {
-            reason: units * holding.units / lot_units
-            for reason, units in locked_by_reason.items()
-        }
-        unlocked_units = holding.units - sum(scaled.values(), ZERO)
+    if lot_units != holding.units:
+        raise ValueError(f"Holding units disagree with acquisition lots: {holding.investor}/{holding.folio}/{holding.isin}")
 
     portions: list[_Portion] = []
-    for reason in sorted(scaled):
-        if scaled[reason] > ZERO:
-            portions.append(_portion(holding, scaled[reason], locked=True, reason=reason))
-    if unlocked_units > ZERO:
-        portions.append(_portion(holding, unlocked_units, locked=False, reason=None))
+    for reason in sorted(locked_by_reason):
+        if locked_by_reason[reason] > ZERO:
+            portions.append(_portion(holding, locked_by_reason[reason], locked=True, reason=reason))
+    if unlocked > ZERO:
+        portions.append(_portion(holding, unlocked, locked=False, reason=None))
     return tuple(portions)
 
 
@@ -369,22 +363,38 @@ def build_folio_directory(
     return {key: folio for key, (_value, folio) in best.items()}
 
 
+def resolve_investment_folio(
+    investor: str, purpose: str, isin: str,
+    folio_directory: Mapping[tuple[str, str, str], str],
+    projected_purposes: Mapping[tuple[str, str, str], Collection[str]],
+) -> str:
+    """Reuse a dedicated folio only if the planned attribution remains compatible."""
+    existing = folio_directory.get((investor, purpose, isin))
+    if existing is not None and set(projected_purposes.get((investor, existing, isin), ())) <= {purpose}:
+        return existing
+    folio = new_folio_name(investor, purpose, isin)
+    if set(projected_purposes.get((investor, folio, isin), ())) - {purpose}:
+        raise ValueError("Prospective investment folio is not Purpose-dedicated.")
+    return folio
+
+
 def _redeem_folio_plan(
     destinations: Sequence[tuple[str, str, str]],
     folio_directory: Mapping[tuple[str, str, str], str],
+    retained: Sequence[tuple[str, str, str, str]],
 ) -> dict[tuple[str, str, str], str]:
-    """Map ``(purpose, target investor, target ISIN)`` to one redeem folio.
-
-    Reuse the dedicated folio for that exact tuple when the book already
-    has one. Otherwise assign ``NEW_FOLIO_<investor>_<purpose>_<suffix>``.
-    """
+    """Resolve reinvestment destinations after observing planned retentions."""
+    projected: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+    for investor, folio, isin, purpose in retained:
+        projected[(investor, folio, isin)].add(purpose)
     plan: dict[tuple[str, str, str], str] = {}
     for purpose, investor, isin in destinations:
         key = (purpose, investor, isin)
         if key in plan:
             continue
-        existing = folio_directory.get((investor, purpose, isin))
-        plan[key] = existing if existing is not None else new_folio_name(investor, purpose, isin)
+        folio = resolve_investment_folio(investor, purpose, isin, folio_directory, projected)
+        plan[key] = folio
+        projected[(investor, folio, isin)].add(purpose)
     return plan
 
 
@@ -801,8 +811,8 @@ def _drafts_for_portions(
 def _unit_quantum(_total_units: Decimal) -> Decimal:
     """Display units at 3 decimal places, the precision of the position book.
 
-    Exact rationals stay on the slice objects. The CSV rounds to this quantum
-    and leaves the remainder on the last slice of the holding.
+    Exact rationals stay on the slice objects. Materialization apportions this
+    quantum separately within locked and unlocked supply.
     """
     return Decimal("0.001")
 
@@ -821,6 +831,8 @@ def _slices_from_drafts(
             if piece.draft.disposition is TransitionDisposition.REDEEM
         ],
         folio_directory,
+        [(piece.target_investor, piece.draft.folio, piece.draft.target_isin, piece.draft.purpose)
+         for piece in pieces if piece.draft.disposition is TransitionDisposition.RETAIN],
     )
 
     def _folio_for(piece: _Piece) -> str:
@@ -1006,6 +1018,8 @@ def _validate(
             if row.disposition is TransitionDisposition.REDEEM
         ],
         folio_directory,
+        [(row.target_investor, row.target_folio, row.target_isin, row.purpose)
+         for row in slices if row.disposition is TransitionDisposition.RETAIN],
     )
     for item in slices:
         if item.disposition not in (TransitionDisposition.RETAIN, TransitionDisposition.REDEEM):
@@ -1154,6 +1168,19 @@ def build_allocation_cascade(
         additional_funding,
     )
     _validate(slices, holdings, purpose_capital, chosen, folio_directory, additional_funding)
+    # Validate executable quantities before any artifacts can be written.
+    redeemable: dict[tuple[str, str, str], Decimal] = defaultdict(lambda: ZERO)
+    for portion in portions:
+        if not portion.locked:
+            redeemable[portion.holding_key] += portion.units
+    redeemed: dict[tuple[str, str, str], Decimal] = defaultdict(lambda: ZERO)
+    for item in _display_slices(slices):
+        if item.disposition is TransitionDisposition.REDEEM:
+            key = (item.current_investor, item.current_folio, item.current_isin)
+            redeemed[key] += item.units
+    for key, units in redeemed.items():
+        if units > redeemable[key]:
+            raise ValueError(f"Materialized redemptions exceed unlocked lots: {key}")
     investments = build_additional_investments(additional_funding, additional_capital, slices, folio_directory)
     return AllocationCascade(slices=slices, review=review, additional_investments=investments)
 
@@ -1165,61 +1192,58 @@ def _format_decimal(value: Decimal | None) -> str:
 
 
 def _display_slices(slices: Sequence[TransitionSlice]) -> list[TransitionSlice]:
-    """Round slice units to the holding's precision without changing totals.
+    """Materialize units without transferring rounding residuals across locks.
 
-    The last slice of each holding keeps the remaining units and percentage,
-    so a reader summing the CSV still gets the real holding and 100%.
+    Round the locked total upwards, then apportion each group's budget using
+    cumulative rounding. All unlocked units of a holding have the same
+    disposition: retained if chosen, otherwise redeemed. The last row of each
+    group absorbs only that group's remainder.
     """
     grouped: dict[tuple[str, str, str], list[TransitionSlice]] = defaultdict(list)
-    order: list[tuple[str, str, str]] = []
     for item in slices:
-        key = (item.current_investor, item.current_folio, item.current_isin)
-        if key not in grouped:
-            order.append(key)
-        grouped[key].append(item)
+        grouped[(item.current_investor, item.current_folio, item.current_isin)].append(item)
 
     displayed: list[TransitionSlice] = []
     percentage_quantum = Decimal("0.000001")
-    for key in order:
-        rows = grouped[key]
+    for key, rows in grouped.items():
         total_units = sum((row.units for row in rows), ZERO)
         quantum = _unit_quantum(total_units)
         book_units = total_units.quantize(quantum, rounding=ROUND_HALF_EVEN)
-        remaining_units = book_units
-        remaining_percentage = ONE_HUNDRED
-        for index, item in enumerate(rows):
-            if index == len(rows) - 1:
-                units = remaining_units
-                percentage = remaining_percentage
+        if book_units <= ZERO or book_units != total_units:
+            raise ValueError(f"Holding units cannot be represented at execution precision: {key}")
+        locked_units = sum((row.units for row in rows if row.locked), ZERO)
+        locked_budget = locked_units.quantize(quantum, rounding=ROUND_CEILING)
+        budgets = {True: locked_budget, False: book_units - locked_budget}
+        remaining = dict(budgets)
+        cumulative = {True: ZERO, False: ZERO}
+        group_counts = {locked: sum(row.locked == locked for row in rows) for locked in budgets}
+        rounded_rows: list[TransitionSlice] = []
+        redeemed = ZERO
+        for item in rows:
+            locked = item.locked
+            group_counts[locked] -= 1
+            cumulative[locked] += item.units
+            if not group_counts[locked]:
+                units = remaining[locked]
             else:
-                units = item.units.quantize(quantum, rounding=ROUND_HALF_EVEN)
-                if units < ZERO:
-                    units = ZERO
-                if units > remaining_units:
-                    units = remaining_units
-                percentage = (units / book_units * ONE_HUNDRED).quantize(
-                    percentage_quantum,
-                    rounding=ROUND_DOWN,
-                )
-                remaining_units -= units
-                remaining_percentage -= percentage
-            displayed.append(TransitionSlice(
-                current_investor=item.current_investor,
-                current_folio=item.current_folio,
-                current_isin=item.current_isin,
-                target_investor=item.target_investor,
-                target_folio=item.target_folio,
-                target_isin=item.target_isin,
-                target_slice=item.target_slice,
-                purpose=item.purpose,
-                disposition=item.disposition,
-                locked=item.locked,
-                percentage=percentage,
-                units=units,
-                nav=item.nav,
-                market_value=units * item.nav,
-                disposition_reason=item.disposition_reason,
-            ))
+                rounded = cumulative[locked].quantize(quantum, rounding=ROUND_HALF_EVEN)
+                units = min(remaining[locked], rounded - (budgets[locked] - remaining[locked]))
+            if units < ZERO:
+                raise ValueError(f"Materialized units went negative: {key}")
+            remaining[locked] -= units
+            percentage = (units / book_units * ONE_HUNDRED).quantize(percentage_quantum, rounding=ROUND_DOWN)
+            if item.disposition is TransitionDisposition.REDEEM:
+                if locked:
+                    raise ValueError(f"Locked slice cannot be redeemed: {key}")
+                redeemed += units
+            rounded_rows.append(replace(item, units=units, percentage=percentage, market_value=units * item.nav))
+        if any(remaining.values()) or redeemed > total_units - locked_units:
+            raise ValueError(f"Materialized redemptions exceed unlocked units: {key}")
+        # Leave the percentage residual with a real, nonzero slice.
+        last = max(i for i, row in enumerate(rounded_rows) if row.units > ZERO)
+        residual = ONE_HUNDRED - sum((row.percentage for row in rounded_rows), ZERO)
+        rounded_rows[last] = replace(rounded_rows[last], percentage=rounded_rows[last].percentage + residual)
+        displayed.extend(rounded_rows)
     return displayed
 
 

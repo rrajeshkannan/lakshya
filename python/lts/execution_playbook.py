@@ -142,6 +142,9 @@ def build_execution_playbook(
         units = sum((Decimal(row["units"]) for row in grouped[key]), Decimal("0"))
         percentage = sum((Decimal(row["percentage"]) for row in grouped[key]), Decimal("0"))
         units = _quantize_units(units)
+        # A virtual allocation can round to zero at execution precision.
+        if units == 0:
+            continue
         percentage = _quantize_percent(percentage)
         redemptions.append(ExecutionPlaybookRow(
             source_investor=investor,

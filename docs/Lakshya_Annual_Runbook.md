@@ -383,6 +383,15 @@ Never commit CAS PDFs or passwords. Never push private records to a public repos
 
 Remove a completed Purpose from `purpose.csv` only after observing actual consumption.
 Accept redistribution of remaining units and explicitly release or reallocate its monthly SIP first.
+Choose either funding approach before starting the annual sequence:
+
+- Before Formation, edit `monthly_plan` directly in `purpose.csv` to reflect decided commitments.
+  Set the fulfilled Purpose's commitment to zero and transfer it explicitly to other Purposes.
+  Formation then uses the revised funding baseline and may select different Compositions.
+- During Purpose Staging, release the old commitment into the SIP common pool.
+  Allocate it through staging turns; the selected FINAL Compositions stay frozen.
+
+Neither approach changes the actual SIP mandates or attributed units.
 Use ordinary review and attribution; Retirement can receive surplus if the family chooses.
 Never delete a goal just to erase its holdings.
 
