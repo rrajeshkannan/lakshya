@@ -39,15 +39,15 @@ def test_review_surface_normalizes_money_and_connects_final_evidence(tmp_path: P
 
     result = refresh_review_surface("2026-09-06", data_dir=data)
     rows = {row["purpose"]: row for row in _read(result)}
-    assert rows["A"]["current_corpus"] == "2357150.00"
-    assert rows["A"]["target_corpus"] == "5500000.00"
-    assert rows["A"]["gap_today"] == "-3142850.00"
+    assert rows["A"]["staged_capital"] == "2357150.00"
+    assert rows["A"]["desired_amount"] == "5500000.00"
+    assert "gap_today" not in rows["A"]
     assert rows["A"]["monthly_sip"] == "40000.00"
     assert rows["A"]["horizon_years"] == "9"
     assert rows["A"]["selected_composition"] == "X|X=1.0000"
     assert rows["A"]["selected_formation"] == "X:100%"
-    assert rows["A"]["observed_terrain"] == "observed terrain demonstrated by selected FINAL formation"
-    assert "observed_upper_return" not in rows["A"]
+    assert rows["A"]["observed_upper_return"] == "0.1000000000"
+    assert rows["A"]["comparison_horizon_years"] == "9"
     assert rows["A"]["achievability_status"] == "within_observed_terrain"
     assert rows["B"]["achievability_status"] == "not_applicable"
 
@@ -84,6 +84,6 @@ def test_review_surface_allows_open_purpose_without_achievability_return(tmp_pat
     rows = {row["purpose"]: row for row in _read(result)}
     assert rows["Open"]["selected_composition"] == "X|X=1.0000"
     assert rows["Open"]["selected_formation"] == "X:100%"
-    assert rows["Open"]["observed_terrain"] == ""
+    assert rows["Open"]["observed_upper_return"] == ""
     assert rows["Open"]["required_annual_return"] == ""
     assert rows["Open"]["achievability_status"] == "not_applicable"

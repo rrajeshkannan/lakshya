@@ -149,3 +149,13 @@ def test_duplicate_scheme_blocks_cannot_double_count_a_holding(import_cas):
     with pytest.raises(ValueError, match="Duplicate CAS scheme block"):
         observe(scheme(), scheme())
     assert not ledger.exists() and not positions.exists()
+
+
+def test_import_reports_factual_success_separately_from_attribution(import_cas, capsys):
+    observe, ledger, positions = import_cas
+    observe(scheme())
+    output = capsys.readouterr().out
+    for marker in ("Accomplished:", "Attention:", "Inspect:", "Next:", "CAS import PASS",
+                   "Human attribution required", "transactions.csv", "positions.csv",
+                   "After both pass"):
+        assert marker in output

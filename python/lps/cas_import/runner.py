@@ -9,6 +9,7 @@ from shutil import rmtree
 from datetime import date
 from pathlib import Path
 
+from core.operator_output import display_path, outcome, run_cli
 from .adapter import adapt_cas
 from .validation import (
     validate_parse_warnings, validate_reconstructed_balances, validate_scheme_unit_balances,
@@ -130,20 +131,18 @@ def run(
             write_review(review_path, [row for rows, _ in exc.reviews.values() for row in rows])
             print(f"Review template: {review_path}")
         raise
-    print(f"Persisted Transactions: {TRANSACTIONS_PATH.relative_to(PROJECT_ROOT)}")
     print(f"Active accepted/observed slices: {active_count}")
-    print(f"Persisted Positions: {POSITIONS_PATH.relative_to(PROJECT_ROOT)}")
-    for key in unassigned:
-        print("Human attribution required for observed holding: " + "|".join(key))
     if valuation_as_of_date is not None:
-        print(
-            f"Statement as of {valuation_as_of_date.isoformat()} recorded as unit balances. "
-            "NAV pricing runs in python -m lps.runner."
-        )
-    print(
-        "LPS parse + validation + adaptation + Transactions persistence + "
-        "Position reconstruction + Positions persistence: PASS"
-    )
+        print(f"Observation boundary: {valuation_as_of_date.isoformat()} (NAV valuation deferred).")
+    attention = ["Human attribution required for observed holding: " + "|".join(key)
+                 for key in unassigned]
+    boundary = valuation_as_of_date.isoformat() if valuation_as_of_date else "YYYY-MM-DD"
+    outcome(f"CAS import PASS for {ledger_investor}: validated units and persisted factual evidence.",
+            attention=attention,
+            inspect=[display_path(TRANSACTIONS_PATH, PROJECT_ROOT),
+                     display_path(POSITIONS_PATH, PROJECT_ROOT)],
+            next_step="Import the other investor's CAS if not yet done. After both pass, "
+                      f"value holdings and reconcile attribution:\n  python -m lps.runner --as-of {boundary}")
 
 
 def main() -> None:
@@ -162,9 +161,9 @@ def main() -> None:
     pdf_path = args.pdf if args.pdf.is_absolute() else PROJECT_ROOT / args.pdf
     pdf_path = pdf_path.resolve()
     if not pdf_path.is_file():
-        raise SystemExit(f"CAS PDF not found: {pdf_path}")
+        raise FileNotFoundError(f"CAS PDF not found: {pdf_path}")
     if not pdf_path.is_relative_to(INPUT_DIR.resolve()):
-        raise SystemExit("For safety, CAS input must be stored under the repository input/ directory.")
+        raise ValueError("For safety, CAS input must be stored under the repository input/ directory.")
 
     password = getpass.getpass("CAS password: ")
     run(
@@ -177,4 +176,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(main, root=PROJECT_ROOT, runner="cas_import",
+            next_step="Resolve the import issue using Step 2 of the annual runbook; retry before valuation.")

@@ -6,6 +6,13 @@ Use this guide once or twice a year. Run one step at a time, entering commands i
 Stop if a command fails or a check does not pass.
 Lakshya prepares a plan; it does not place trades.
 The family approves decisions, and authorized account holders execute them.
+At completion, each annual runner answers four questions in Terminal:
+**Accomplished** (what completed), **Attention** (what needs review),
+**Inspect** (which files to open), and **Next** (what to do next).
+A completed operation may still need human action before the next stage.
+Expected input and state errors stop the command and save diagnostic details in
+`output/.runtime/<runner>_error.log`.
+Read the error and follow the recovery guidance before retrying.
 
 CAS means Consolidated Account Statement, NAV means net asset value, and ISIN identifies a fund scheme.
 
@@ -69,6 +76,7 @@ Do not clear `output/` between steps, review turns, settlement runs or same-inpu
 Import each investor's CAS. Enter the PDF password when prompted.
 Terminal does not display the password as you type it.
 Wait for `PASS` before importing the next statement.
+PASS confirms factual import, not accepted Purpose attribution or NAV valuation.
 Non-zero opening units or a closing balance mismatch block import before factual replacement.
 Check the source statement and obtain a corrected full-history CAS if necessary.
 Resolve the discrepancy before retrying; never invent missing Transactions.
@@ -87,9 +95,9 @@ python -m lps.runner --as-of "$AS_OF"
 Check `data/lps/transactions.csv` and `data/lps/positions.csv`:
 
 - Both statements passed validation; units and folios agree with the statements.
-- The printed valuation date matches `AS_OF`. Market value is units × the last observed NAV on or before that date.
+- The printed valuation date matches `AS_OF`. Active and historical zero-unit holdings are counted separately. Market value is units × the last observed NAV on or before that date.
 - Every active holding has an accepted Purpose allocation. Resolve `Attribution review` and evidence-linkage issues.
-- Review `Unresolved` messages. Recorded amount differences or unavailable redemption amounts can remain visible after order closure. Preserve the family's review of these discrepancies instead of changing the evidence.
+- If a prior transition exists, its plan date and the current reconciliation observation date are reported separately. Review `Unresolved` messages. Recorded amount differences or unavailable redemption amounts can remain visible after order closure. Preserve the family's review of these discrepancies instead of changing the evidence.
 
 If a shared holding changed or an allocation is missing, use [Resolve attribution](#resolve-attribution).
 Never edit Transactions or Positions directly.
@@ -147,6 +155,7 @@ For detailed progress or troubleshooting, see `output/.runtime/formation_pipelin
 Check `data/lfs/purpose_summaries.csv` for one FINAL Composition per active Purpose, all at `AS_OF`.
 A Composition lists funds and weights; a sole survivor is valid.
 Check that `data/lfs/manifest.json` includes `final_publication` for the chosen date.
+Partial Purpose analysis is not a whole-family publication; complete Formation before staging.
 For detail, see `output/goals/<Purpose>/final_<Purpose>_summary.csv`.
 
 **Stop if any Purpose has no valid FINAL.** Do not edit the summary or change the selection.
@@ -168,7 +177,7 @@ Open `output/purpose_staging/<AS_OF>/` (replace the date in the path). Focus on:
 
 | File | Read or edit? |
 |---|---|
-| `purpose_review_latest.csv` | Read the whole-family capital, monthly contribution, selected Formation, required annual return and Achievability. |
+| `purpose_review_latest.csv` | Read staged capital, desired future amount, monthly contribution, selected Formation, required and observed upper annual return, comparison horizon and Achievability. |
 | `purpose_review_delta_latest.csv` | Read what changed since the previous turn. |
 | `simulation_input_latest.csv` | **Edit this file** to propose the next turn. Keep the header. |
 | `simulations/turn_000.json`, `turn_001.json`, … | Read-only history of the baseline and each completed turn. |
@@ -180,7 +189,9 @@ Never edit the JSON snapshots or other generated working files.
 
 Achievability compares required return with observed historical evidence.
 It does not promise that the goal will be achieved.
-A rate of `0.10` means 10%; a rise of `2` percentage points means 10% to 12%.
+In the staging CSV, a rate of `0.10` means 10%.
+In the delta CSV, a rise of `2` percentage points means 10% to 12%.
+Staged capital is the working allocation today; desired amount is the future financial target.
 
 | Achievability status | Meaning |
 |---|---|
@@ -188,6 +199,7 @@ A rate of `0.10` means 10%; a rise of `2` percentage points means 10% to 12%.
 | `beyond_observed_terrain` | Needs attention. |
 | `insufficient_evidence` | Unknown; not enough evidence. |
 | `not_applicable` | No finite goal comparison. |
+| `unfunded` | Positive finite goal with no capital or monthly funding; cannot commit. |
 
 If the family wants to change funding, edit the next-turn CSV.
 Two separate common pools hold released capital and monthly SIP (systematic investment plan) commitments.
@@ -264,11 +276,24 @@ In every case, commit only after family approval **and when both pools are zero*
 python -m lfs.review_runner commit --as-of "$AS_OF"
 ```
 
-Check these three things before proceeding:
+Check these things before proceeding:
 
 - `data/lfs/reviewed_capital.json` is marked `COMMITTED` for the correct date.
 - `data/lfs/purpose.csv` contains the approved monthly commitments.
 - The selected FINAL remains unchanged.
+- `data/lfs/approved_purpose_review.csv` shows the approved review at `AS_OF`.
+  Read this file for the observed versus approved capital and monthly SIP,
+  desired target, due date, selected Formation and before/after Achievability.
+
+The approved review is a single durable, human-readable snapshot, published only on commit.
+It replaces the previous approved review; retain older versions with the private annual archive.
+Amounts are displayed to paise and columns ending in `_pct` are percentages (10 means 10%).
+The historical upper return is evidence, not a forecast or guarantee.
+Blank comparison fields mean no applicable return or evidence.
+The committed marker records the report hash; a missing or PREPARING marker
+or mismatched date means the displayed report is not a completed approval.
+The report is not an LTS input. Exact TARGET amounts remain in `reviewed_capital.json`.
+Individual turns remain only in `output/`.
 
 This commits funding intent, not actual holdings.
 A missing or `PREPARING` publication is not valid.
@@ -292,6 +317,11 @@ Update verified scheme rules; see [Purchase rules](#purchase-rules).
 ```bash
 python -m lts.runner --as-of "$AS_OF"
 ```
+
+Terminal summarizes current portfolio value, retained and gross redemption value,
+approved target capital, additional lump sum and total monthly SIP.
+These are plan-date amounts, not guaranteed execution proceeds.
+A completed LTS proposal is not execution approval.
 
 Review these files before approving the proposal:
 
@@ -319,7 +349,7 @@ Verify the applicable year, tax rules, actual costs and gains independently befo
 The file remains durable for planning.
 
 Wait for successful LTS completion and copy the printed `LTS review manifest SHA-256`.
-After family approval, accept attribution for fully retained holdings before execution or a new CAS:
+After family approval and review of outstanding checks, accept attribution for fully retained holdings before execution or a new CAS:
 
 ```bash
 python -m lps.runner --as-of "$AS_OF" --accept-retained REVIEWED_MANIFEST_SHA256
@@ -327,6 +357,7 @@ python -m lps.runner --as-of "$AS_OF" --accept-retained REVIEWED_MANIFEST_SHA256
 
 Replace `REVIEWED_MANIFEST_SHA256` with the printed 64-character hash.
 This accepts fully retained slices without sales; holdings awaiting redemption are deferred.
+Terminal identifies accepted and deferred holdings and the durable acceptance receipt.
 Do not rerun LTS against the old review after acceptance; Positions have changed.
 
 **Before execution, archive the approved plan**, hash and acceptance receipts (see Step 8).

@@ -2,10 +2,17 @@
 from test_annual_lifecycle import AS_OF, HEADER, cli, formation, payload, rows, seed
 
 
+def assert_outcome(output):
+    for marker in ("Accomplished:", "Attention:", "Inspect:", "Next:"):
+        assert marker in output
+
+
 def test_annual_terminal_output_retains_operator_signals(tmp_path):
     root = tmp_path / "operator_output"
     seed(root)
     output = formation(root)
+    assert_outcome(output)
+    assert "Whole-family FINAL published" in output
     for marker in ("Fund scope:", "Inputs ready:", "[TEAM]", "[COMPOSITION]",
                    "[GLOBAL]", "[MISSION]", "MISSION evidence complete",
                    "FINAL Education: winner=", "FINAL Retirement: winner=",
@@ -22,6 +29,7 @@ def test_annual_terminal_output_retains_operator_signals(tmp_path):
     assert (root / "output/goals/Education/final_Education_axes.csv").is_file()
 
     output = cli(root, "lfs.review_runner", "init", "--as-of", AS_OF)
+    assert_outcome(output)
     assert "Working revision: 0" in output
     assert "Capital pool:" in output
     assert "Monthly SIP pool:" in output
@@ -31,18 +39,29 @@ def test_annual_terminal_output_retains_operator_signals(tmp_path):
     turn.write_text(HEADER + "Education,8000,50,,\n")
     output = cli(root, "lfs.review_runner", "turn", "--as-of", AS_OF, "--input", turn)
     assert "Capital pool: 2000.0" in output
-    cli(root, "lfs.review_runner", "commit", "--as-of", AS_OF,
-        error="common-pool balances remain")
+    assert_outcome(output)
+    assert "Common pools must be fully allocated" in output
+    failed = cli(root, "lfs.review_runner", "commit", "--as-of", AS_OF,
+                 error="common-pool balances remain")
+    assert_outcome(failed)
+    assert "Traceback" not in failed
+    assert "Traceback" in (root / "output/.runtime/purpose_staging_error.log").read_text()
     turn.write_text(HEADER + "Retirement,,,100,100\n")
     cli(root, "lfs.review_runner", "turn", "--as-of", AS_OF, "--input", turn,
         "--additional-capital", "2000", "--additional-monthly-sip", "100")
     output = cli(root, "lfs.review_runner", "commit", "--as-of", AS_OF)
+    assert_outcome(output)
+    assert "approved_purpose_review.csv" in output
     assert f"Purpose Staging committed for {AS_OF}" in output
     assert "reviewed_capital.json" in output
     assert "Next turn input:" not in output
     assert payload(root / "data/lfs/reviewed_capital.json")["status"] == "COMMITTED"
 
     output = cli(root, "lts.runner", "--as-of", AS_OF)
+    assert_outcome(output)
+    for marker in ("Current portfolio:", "Retain:", "Gross redemption:", "Additional lump sum:",
+                   "Total monthly SIP:", "Approved target capital:"):
+        assert marker in output
     playbook = rows(root / "data/lts/execution_playbook.csv")
     assert len(playbook) > 1
     assert output.count("HOLDING Appanna | Y1 | Y |") == 1
@@ -65,3 +84,4 @@ def test_empty_redemption_summary_is_explicit():
     assert format_redemption_summary([]) == (
         "No unit-based redemption orders.\nRedemption orders: 0"
     )
+

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -13,6 +14,7 @@ from pathlib import Path
 from lps.funds_in_scope import load_fund_scope_rows, validate_scope_covers_positions
 from lfs.layout import purpose_intent_path
 from lfs.reviewed_capital import load_reviewed_capital, reviewed_capital_path
+from core.operator_output import display_path, outcome, run_cli
 from core.hashing import sha256_file
 from core.persistence import write_text_atomic
 from lps.position_persistence import read_positions
@@ -473,6 +475,12 @@ def main() -> None:
         result = assess_amount(load_purchase_rules(args.purchase_constraints), isin=isin,
                                kind=kind, amount=Decimal(raw), as_of=date.fromisoformat(args.as_of))
         print(json.dumps(result, indent=2))
+        outcome(f"Checked one {kind} amount for {isin} at {args.as_of}: {result['status']}.",
+                attention=["This check is not execution approval."] if result["status"] == "COMPLIANT"
+                          else ["Amount or scheme evidence needs review before execution."],
+                inspect=[display_path(args.purchase_constraints, PROJECT_ROOT) + " — scheme rules"],
+                next_step="Use verified current scheme rules and recheck the actual amount before executing.",
+                file=sys.stderr)
         if result["status"] != "COMPLIANT":
             raise SystemExit(1)
         return
@@ -495,24 +503,25 @@ def main() -> None:
             if check["status"] != "COMPLIANT":
                 print(f"  REVIEW {check['path']} {check['reference']} {check['investor']} "
                       f"{check['isin']} {check['kind']}: {check['amount']} — {check['status']}; "
-                      f"permitted below={check['permitted_at_or_below']}, above={check['permitted_at_or_above']}")
-        print("Proposals are not execution approvals. Review all purchase constraints and recheck actual amounts before execution.")
+                      f"permitted below={check['permitted_at_or_below'] or 'not available'}, "
+                      f"above={check['permitted_at_or_above'] or 'not available'}")
     print(f"Lot locks applied: {result.lot_locks_applied}")
     print(f"Positions: {len(result.positions)}")
     print(f"Slices: {len(result.cascade.slices)}")
     print(f"Cascade review rows: {len(result.cascade.review)}")
-    for name in (
-        "materialized_transition_slices",
-        "cascade_review",
-        "execution_playbook",
-        "tax_preflight_report",
-        "additional_investment_plan",
-        "monthly_sip_plan",
-        "manifest",
-    ):
-        path = written.get(name)
-        if path is not None:
-            print(f"{name}: {path.relative_to(PROJECT_ROOT)}")
+    current_value = _portfolio_value(result)
+    retained = sum((Decimal(row["market_value"]) for row in result.slice_rows
+                    if row["disposition"] == "RETAIN"), Decimal("0"))
+    new_capital = sum((row.amount for row in result.cascade.additional_investments), Decimal("0"))
+    monthly = sum((row.amount for row in result.monthly_investments), Decimal("0"))
+    target = sum({row.purpose: row.target_capital for row in result.formation.rows}.values(), Decimal("0"))
+    print(f"Funding and transition at {inferred_as_of} (INR, estimated at plan-date NAV)")
+    print(f"  Current portfolio: {current_value:.2f}")
+    print(f"  Retain: {retained:.2f}")
+    print(f"  Gross redemption: {current_value - retained:.2f}")
+    print(f"  Additional lump sum: {new_capital:.2f} ({len(result.cascade.additional_investments)} lines)")
+    print(f"  Total monthly SIP: {monthly:.2f} ({len(result.monthly_investments)} lines)")
+    print(f"  Approved target capital: {target:.2f}")
     print(format_redemption_summary(result.playbook))
     tax_path = written.get("tax_preflight_report")
     if tax_path is not None:
@@ -524,12 +533,35 @@ def main() -> None:
     transition_manifest = _publish_transition_manifest(
         DEFAULT_TRANSITION_MANIFEST_PATH, inferred_as_of, TRANSITION_CONTRACT_VERSION, orders,
     )
-    print(f"transition_manifest: {transition_manifest.relative_to(PROJECT_ROOT)}")
     print(f"LTS review manifest SHA-256: {sha256_file(written['manifest'])}")
+    attention = ["Proposals are not execution approvals; family approval is required."]
+    preflight = result.purchase_preflight
+    if preflight is not None:
+        issues = sum(check["status"] != "COMPLIANT" for check in preflight["checks"])
+        attention.append(f"Purchase preflight: {len(preflight['checks'])} checks; {issues} need review.")
+        if issues:
+            attention.append("REVIEW_REQUIRED: resolve the flagged scheme rules or amounts before execution.")
+    if not result.lot_locks_applied:
+        attention.append("Lot locks were not applied; do not execute without reviewing lot evidence.")
+    if tax_path is not None:
+        attention.append("Tax preflight is an estimate under the existing model, not assessed tax.")
+    if not result.cascade.additional_investments:
+        attention.append("No additional lump-sum investment plan.")
+    if not result.monthly_investments:
+        attention.append("No new monthly SIP plan; review existing mandates.")
+    inspect = [f"{display_path(path, PROJECT_ROOT)} — {name.replace('_', ' ')}"
+               for name, path in written.items()]
+    inspect.append(display_path(transition_manifest, PROJECT_ROOT) + " — pending order lineage")
+    outcome(f"Transition proposal generated at {inferred_as_of}; {len(orders)} redemption orders.",
+            attention=attention, inspect=inspect,
+            next_step="Review the proposal and resolve any purchase/lot issues in Step 6. "
+                      "After family approval, accept retained attribution and archive the plan (Step 6); "
+                      "then follow Step 7 for actual execution.")
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(main, root=PROJECT_ROOT, runner="lts",
+            next_step="Resolve the issue in Step 6; do not approve or execute an incomplete proposal.")
 
 
 __all__ = [
