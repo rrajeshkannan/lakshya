@@ -107,6 +107,7 @@ def test_runner_manifest_retains_economic_plan_and_hashes_rule_source(tmp_path):
     # to one selected fund so the fixture exercises an actual redemption.
     summary.write_text("purpose,primary_winner\nRetirement,AAA|AAA=1.0000\nEdu_A,CCC|CCC=1.0000\n")
     args=dict(purposes_path=intent,positions_path=positions,purpose_summaries_path=summary,
+              fund_scope_path=tmp_path/"absent-scope.csv",transactions_path=tmp_path/"absent-transactions.csv",
               allow_legacy_current_capital=True,as_of=T)
     baseline=run_lts_transition(**args)
     checked=run_lts_transition(**args,purchase_constraints_path=rule_path)
