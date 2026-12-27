@@ -4,7 +4,7 @@ from lps.positions import Position, PositionId
 from lts.position_bridge import LtsPositionId, LtsPosition, bridge_positions
 
 
-def test_bridge_projects_legacy_position_to_slice_one_at_100_percent():
+def test_bridge_projects_primary_position_without_rescaling():
     source = Position(
         id=PositionId("Amma", "F1", "INF001"),
         units=Decimal("10"),
@@ -22,7 +22,6 @@ def test_bridge_projects_legacy_position_to_slice_one_at_100_percent():
             nav=Decimal("100"),
             market_value=Decimal("1000"),
             purpose="Retirement",
-            percentage=Decimal("100"),
         )
     ]
 
@@ -38,7 +37,8 @@ def test_bridge_preserves_unattributed_position():
     projected = bridge_positions([source])
 
     assert projected[0].purpose is None
-    assert projected[0].percentage == Decimal("100")
+    assert projected[0].units == source.units
+    assert projected[0].market_value == source.market_value
 
 
 def test_bridge_does_not_mutate_source_identity():

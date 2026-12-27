@@ -10,10 +10,7 @@ from .position_bridge import (
     DEFAULT_SLICE,
     LtsPosition,
     LtsPositionId,
-    SliceOwnership,
     bridge_positions,
-    build_owned_positions,
-    validate_slice_percentages,
 )
 from .purpose_allocation import validate_purpose_target_allocation
 
@@ -57,8 +54,8 @@ def __getattr__(name: str):
 __all__ = [
     "CurrentInput", "CurrentInputDiagnostics", "classify_current_positions",
     "FormationIntentRow", "TargetFormation", "TransitionDisposition",
-    "DEFAULT_SLICE", "LtsPosition", "LtsPositionId", "SliceOwnership",
-    "bridge_positions", "build_owned_positions", "validate_slice_percentages",
+    "DEFAULT_SLICE", "LtsPosition", "LtsPositionId",
+    "bridge_positions",
     "build_formation_intent",
     "transactions_for_holding",
     "HoldingLot", "fifo_holding_lots",

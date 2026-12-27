@@ -81,7 +81,7 @@ def adapt_cas(data: Any, *, investor_override: str | None = None) -> list[Transa
         for scheme in folio.schemes:
             isin = scheme.isin
             if not isin:
-                # No guess: the POC cannot form Lakshya Position identity without ISIN.
+                # No guess: Lakshya cannot form Position identity without ISIN.
                 raise ValueError(
                     f"Scheme has no ISIN and cannot become a Lakshya Position: {scheme.scheme}"
                 )

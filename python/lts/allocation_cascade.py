@@ -206,21 +206,17 @@ def redemption_lock_reason(
     return None
 
 
-def _attributed_units(position: LtsPosition) -> Decimal:
-    return position.units * position.percentage / ONE_HUNDRED
-
-
-def _attributed_value(position: LtsPosition) -> Decimal:
+def _position_value(position: LtsPosition) -> Decimal:
     if position.market_value is None:
         raise ValueError(f"Cannot allocate an unvalued Position: {position.id}")
-    return position.market_value * position.percentage / ONE_HUNDRED
+    return position.market_value
 
 
 def _aggregate_holdings(positions: Sequence[LtsPosition]) -> tuple[_Holding, ...]:
     grouped: dict[tuple[str, str, str], list[LtsPosition]] = defaultdict(list)
     for position in positions:
-        units = _attributed_units(position)
-        value = _attributed_value(position)
+        units = position.units
+        value = _position_value(position)
         if units < ZERO or value < ZERO:
             raise ValueError(f"Position units and value cannot be negative: {position.id}")
         if units == ZERO:
@@ -232,8 +228,8 @@ def _aggregate_holdings(positions: Sequence[LtsPosition]) -> tuple[_Holding, ...
     holdings: list[_Holding] = []
     for key in sorted(grouped):
         rows = grouped[key]
-        units = sum((_attributed_units(row) for row in rows), ZERO)
-        value = sum((_attributed_value(row) for row in rows), ZERO)
+        units = sum((row.units for row in rows), ZERO)
+        value = sum((_position_value(row) for row in rows), ZERO)
         navs = {row.nav for row in rows}
         nav = next(iter(navs))
         if len(navs) != 1 or nav is None or nav * units != value:
