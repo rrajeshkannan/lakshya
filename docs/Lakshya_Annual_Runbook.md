@@ -106,16 +106,35 @@ Check these two human inputs before running Formation:
 
 | File | What to check |
 |---|---|
-| `data/lps/funds_in_scope.csv` | Include every held fund and any additional family-approved fund. Columns: `isin,asset_class,is_elss`. Asset class is `equity` or `debt`; ELSS is `yes` or `no`. The family's new-entry history policy (8 years) is a human admission decision, not an automatic filter. |
+| `data/lps/funds_in_scope.csv` | Include every active held fund and any additional family-approved candidate. Columns: `isin,asset_class,is_elss,formation_eligible`. Asset class is `equity` or `debt`; both flags are `yes` or `no`. The family's new-entry history policy (8 years) is a human admission decision, not an automatic filter. |
 | `data/lfs/purpose.csv` | Columns: `name,due,desired,monthly_plan`. Use ISO dates (YYYY-MM-DD), target amount and monthly amount in rupees. Use `0` for no monthly funding in a finite-target Purpose (do not leave the monthly field blank). Open-ended Purposes may leave due/desired blank. A new Purpose may have no holdings; a positive dated target needs capital or planned monthly funding. Formation supports analytical horizons of at least 3 years. |
+
+Mark a fund `formation_eligible=no` to omit it from Formation calculations.
+Keep its row while any investor holds active units, including restricted lots.
+For an existing three-column file, add the new column and decide `yes` or `no` for every row.
+There is no implicit eligibility default.
+
+```csv
+isin,asset_class,is_elss,formation_eligible
+EXAMPLE_EQUITY,equity,no,yes
+EXAMPLE_DEBT,debt,no,no
+```
+
+LFS checks complete active-holding coverage before loading analytical histories.
+Resolve reported missing ISINs before retrying; do not delete factual holdings.
+LPS still values excluded holdings and includes their capital in Purpose balances.
+LTS rechecks completeness and uses all classifications, not the eligibility flag.
+Existing excluded funds cannot appear in FINAL; LTS plans redemption of unlocked units under its usual rules.
+Restricted units stay retained. An eligibility change is not an execution instruction.
 
 If a finite Purpose is fulfilled but still has capital or monthly SIP, keep it declared.
 Set `desired` to `0` before Formation once the family confirms no remaining target.
 Use `NA` for `due` if its deadline no longer applies; preserve its previous intent privately.
-Keep its monthly commitment until Step 4, then release residual capital and SIP through their pools.
+Either revise its monthly commitment before Formation or release it through the SIP pool in Step 4.
+Address residual capital through Purpose Staging.
 Remove the Purpose only after the closure checks in Step 8.
 
-If the scope includes unheld funds, ensure their NAV histories are available and current using [NAV coverage for additional funds](#nav-coverage-for-additional-funds). LPS valuation fetches NAV history for active holdings only.
+If the scope includes unheld Formation-eligible funds, ensure their NAV histories are available and current using [NAV coverage for additional funds](#nav-coverage-for-additional-funds). LPS valuation fetches NAV history for active holdings only.
 
 Run the complete family Formation (the expensive step):
 
@@ -131,8 +150,9 @@ For detail, see `output/goals/<Purpose>/final_<Purpose>_summary.csv`.
 
 **Stop if any Purpose has no valid FINAL.** Do not edit the summary or change the selection.
 Until LTS completes, keep the book, NAV evidence, Fund scope and Purpose targets unchanged.
-Formation binds all admitted Funds and their NAV histories through the observation date.
-Review and LTS reject changed evidence, including changes to unheld Funds.
+Formation binds the complete normalized scope, including eligibility decisions.
+Only eligible funds contribute analytical NAV histories through the observation date.
+Review and LTS reject changes to this evidence; archive old analytical output and rerun Formation after a scope change.
 Change funding only through the review in Step 4.
 
 ## 4. Review the allocation with the family (Purpose Staging)
@@ -442,7 +462,7 @@ Accepted allocations have durable private receipts.
 
 ### NAV coverage for additional funds
 
-If any scoped fund is not currently held, refresh NAV coverage before Formation.
+If any Formation-eligible fund is not currently held, refresh NAV coverage before Formation.
 Run the existing LPS helper from the repository root with the same date:
 
 ```bash
