@@ -35,6 +35,8 @@ def test_runner_composes_the_cascade(tmp_path):
         purposes_path=purposes,
         positions_path=positions,
         purpose_summaries_path=summaries,
+        fund_scope_path=tmp_path / "absent-scope.csv",
+        transactions_path=tmp_path / "absent-transactions.csv",
         allow_legacy_current_capital=True,
     )
 
@@ -67,6 +69,8 @@ def test_runner_excludes_zero_unit_inactive_records(tmp_path):
         purposes_path=purposes,
         positions_path=positions,
         purpose_summaries_path=summaries,
+        fund_scope_path=tmp_path / "absent-scope.csv",
+        transactions_path=tmp_path / "absent-transactions.csv",
         allow_legacy_current_capital=True,
     )
 
@@ -94,7 +98,9 @@ def test_runner_rejects_unattributed_positions(tmp_path):
             purposes_path=purposes,
             positions_path=positions,
             purpose_summaries_path=summaries,
-        allow_legacy_current_capital=True,
+            fund_scope_path=tmp_path / "absent-scope.csv",
+            transactions_path=tmp_path / "absent-transactions.csv",
+            allow_legacy_current_capital=True,
         )
 
 
@@ -109,6 +115,8 @@ def test_persist_writes_only_active_artifacts(tmp_path):
         purposes_path=purposes,
         positions_path=positions,
         purpose_summaries_path=summaries,
+        fund_scope_path=tmp_path / "absent-scope.csv",
+        transactions_path=tmp_path / "absent-transactions.csv",
         allow_legacy_current_capital=True,
         as_of=date(2026, 9, 6),
     )
