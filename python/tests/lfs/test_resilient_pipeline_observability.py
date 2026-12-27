@@ -34,7 +34,8 @@ def test_manifest_update_is_forensic_and_persisted(tmp_path: Path, monkeypatch):
 
     assert pipeline._RUN_MANIFEST["stages"]["mission"]["status"] == "complete"
     assert pipeline._RUN_MANIFEST["stages"]["mission"]["survivors"] == 42
-    assert (output / "manifest.json").is_file()
+    assert (output / ".runtime" / "formation_run.json").is_file()
+    assert not (output / "manifest.json").exists()
 
     forensic = (output / "pipeline.log").read_text(encoding="utf-8")
     assert "MANIFEST_UPDATE stage=mission status=complete survivors=42" in forensic

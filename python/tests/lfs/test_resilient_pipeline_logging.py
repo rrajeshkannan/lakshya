@@ -40,9 +40,8 @@ def test_detail_is_flush_visible_for_live_tail(tmp_path, monkeypatch):
 
 def test_run_manifest_is_atomic_and_records_stage_state(tmp_path, monkeypatch):
     output_dir = tmp_path / "output"
-    manifest_path = output_dir / "pipeline_run_manifest.json"
+    manifest_path = output_dir / ".runtime" / "formation_run.json"
     monkeypatch.setattr(resilient_pipeline, "OUTPUT_DIR", output_dir)
-    monkeypatch.setattr(resilient_pipeline, "MANIFEST_PATH", manifest_path)
     monkeypatch.setattr(resilient_pipeline, "LOG_PATH", output_dir / "formation_pipeline.log")
 
     monkeypatch.setattr(

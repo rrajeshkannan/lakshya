@@ -700,7 +700,7 @@ The family versions durable outcomes privately.
 | `input/` | Original private CAS evidence; never commit it or passwords. |
 | `data/nav/` | Durable observed historical NAVs, not a disposable calculation cache. |
 | `data/lps/` | Durable factual Transactions/Positions, reviewer scope/constraints, transition manifest and settlement mapping. `attribution_acceptances/` is private durable evidence (Git-ignored). |
-| `data/lfs/` | Purpose intent, current FINAL archive, reviewed capital, approved Purpose review and manifest. The manifest currently contains run metadata and publication provenance. These are durable decisions and hand-off evidence. |
+| `data/lfs/` | Purpose intent, current FINAL archive, reviewed capital, approved Purpose review and manifest. The manifest contains only prepared input and whole-family FINAL provenance. These are durable decisions and hand-off evidence. |
 | `data/lts/` | Durable reviewed materialized slices, cascade explanation and execution playbook. Separate optional investment and monthly plans, tax estimate and manifest. |
 | `output/` | Transient fingerprints, stage/frontier CSVs, per-Purpose evidence, audit/logs, `.runtime`, checkpoints, local review inputs and turn history. |
 
@@ -725,9 +725,10 @@ Input/state exceptions and unexpected errors record diagnostic details separatel
 **Restart after interruption:** Formation can be computationally expensive.
 Completed valid calculations can be reused within the same run.
 Each Composition is computed in an isolated worker job.
-The Formation coordinator owns the execution sequence and run manifest updates.
+The Formation coordinator freezes input provenance in `data/lfs/manifest.json`.
+It records execution progress separately in `output/.runtime/formation_run.json`.
 Purpose workers receive explicit workspace paths and the observation date.
-They read persisted input provenance rather than an in-memory run manifest.
+They read durable input provenance rather than runtime progress.
 Its completion marker is published only after all its evidence.
 On restart, truncated or incompatible work must be recomputed.
 Preserve checkpoint seams and deterministic equality across worker counts.

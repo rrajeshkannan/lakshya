@@ -47,10 +47,10 @@ class FormationWorkspace:
             handle.flush()
 
     def purpose_inputs_sha256(self, as_of: str) -> str:
-        """Read the frozen input contract from the existing atomic run manifest.
+        """Read the frozen input contract from the durable Formation manifest.
 
         Spawned workers must not rely on the parent's in-memory run globals.
-        Hash only the stable input section, never run IDs, timestamps or status.
+        Hash only the stable input section; runtime progress lives elsewhere.
         """
         if not self.manifest_path.is_file():
             raise FileNotFoundError("LFS manifest is missing; prepare Purpose inputs first.")

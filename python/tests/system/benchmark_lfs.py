@@ -98,7 +98,7 @@ def measure(root, label, workers, resamples, *, resume=None):
                 log.seek(0)
                 raise RuntimeError(f"{label} failed:\n{log.read()}")
     out = root / "output"
-    manifest = payload(root / "data" / "lfs" / "manifest.json")
+    manifest = payload(root / "output" / ".runtime" / "formation_run.json")
     stage_metrics = {
         name: {key: entry[key] for key in ("elapsed_seconds", "total", "newly_computed",
                      "reused", "survivors", "candidates", "purposes") if key in entry}

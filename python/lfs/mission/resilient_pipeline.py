@@ -7,7 +7,6 @@ manifest; per-Purpose workers receive the workspace and observation date.
 
 from __future__ import annotations
 
-import json
 import platform
 import time
 import uuid
@@ -19,9 +18,10 @@ from typing import Collection
 import pandas as pd
 
 from lfs.layout import (
-    fund_frontier_audit_path, global_survivors_path, lfs_manifest_path,
+    formation_run_path, fund_frontier_audit_path, global_survivors_path, lfs_manifest_path,
     pipeline_log_path, pipeline_summary_path, purpose_intent_path, team_survivors_path,
 )
+from core.persistence import write_json_atomic
 from lps.purpose_capital import observe_purpose_capital
 from .analytical_inputs import ensure_analytical_workspace, load_analytical_scope
 from .composition_evidence_stage import persist_evidence, write_candidates
@@ -80,13 +80,21 @@ def _event(message: str) -> None:
 def _write_manifest() -> None:
     if _RUN_MANIFEST is None:
         return
-    MANIFEST_PATH.parent.mkdir(parents=True, exist_ok=True)
-    temporary = MANIFEST_PATH.with_suffix(MANIFEST_PATH.suffix + ".tmp")
-    with temporary.open("w", encoding="utf-8") as handle:
-        json.dump(_RUN_MANIFEST, handle, ensure_ascii=False, indent=2, sort_keys=True)
-        handle.write("\n")
-        handle.flush()
-    temporary.replace(MANIFEST_PATH)
+    write_json_atomic(formation_run_path(OUTPUT_DIR), _RUN_MANIFEST,
+                      ensure_ascii=False, indent=2, sort_keys=True)
+
+
+def _write_provenance(as_of: str, purpose_inputs: dict, analytical_inputs: dict) -> None:
+    """Freeze prepared evidence and revoke previous FINAL authorization.
+
+    Progress updates must never modify this durable handoff. FINAL alone can
+    publish a fresh authorization after checking whole-family evidence.
+    """
+    write_json_atomic(MANIFEST_PATH, {
+        "as_of": as_of,
+        "purpose_inputs": purpose_inputs,
+        "analytical_inputs": analytical_inputs,
+    }, ensure_ascii=False, indent=2, sort_keys=True)
 
 
 def _manifest_update(stage: str, status: str, **metrics) -> None:
@@ -366,7 +374,7 @@ def run(
         "stages": {},
     }
     _log(f"START as-of {valuation_date.date()} mode={resume_from or 'full'} workers={workers or 'auto'}")
-    _detail(f"RUN_START run_id={run_id} as_of={valuation_date.date()} mode={resume_from or 'full'} workers={workers or 'auto'} log={LOG_PATH} manifest={MANIFEST_PATH}")
+    _detail(f"RUN_START run_id={run_id} as_of={valuation_date.date()} mode={resume_from or 'full'} workers={workers or 'auto'} log={LOG_PATH} manifest={formation_run_path(OUTPUT_DIR)}")
 
     scope_rows, funds = load_analytical_scope(DATA_DIR / "lps" / "funds_in_scope.csv")
     # Check the entire scope against the observed holdings before expensive analysis.
@@ -385,8 +393,7 @@ def run(
     analytical = ensure_analytical_workspace(OUTPUT_DIR, FINGERPRINT_DIR, histories,
                                               as_of=valuation_date.date().isoformat(), resume=resume_from is not None,
                                               scope_rows=scope_rows)
-    _RUN_MANIFEST["analytical_inputs"] = analytical
-    _RUN_MANIFEST["purpose_inputs"] = provenance
+    _write_provenance(_as_of_string(), provenance, analytical)
     _write_manifest()
     if purpose_names is not None:
         requested = set(purpose_names)

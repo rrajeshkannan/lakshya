@@ -225,6 +225,7 @@ def main() -> None:
     inspect = [display_path(path, PROJECT_ROOT) for path in archived]
     inspect.extend([display_path(lfs_manifest_path(LFS_DATA_DIR.parent), PROJECT_ROOT),
                     "output/goals/ — detailed evidence per Purpose",
+                    "output/.runtime/formation_run.json — stage progress",
                     "output/.runtime/formation_pipeline.log — detailed progress"])
     if whole_family:
         outcome(f"Whole-family FINAL published for {len(selected_purposes)} Purposes at {args.as_of}.",

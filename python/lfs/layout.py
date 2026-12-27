@@ -61,6 +61,11 @@ def pipeline_log_path(output_root: Path) -> Path:
     return runtime_dir(output_root) / "formation_pipeline.log"
 
 
+def formation_run_path(output_root: Path) -> Path:
+    """Transient coordinator progress, not a review authorization."""
+    return runtime_dir(output_root) / "formation_run.json"
+
+
 def purpose_intent_path(data_dir: Path) -> Path:
     """Return the reviewer goal file.
 
@@ -75,7 +80,7 @@ def purpose_intent_path(data_dir: Path) -> Path:
 
 
 def lfs_manifest_path(data_dir: Path) -> Path:
-    """LFS optimization metadata. Distinct from the LTS and LPS manifests."""
+    """Durable Formation input and whole-family FINAL provenance."""
     return data_dir / "lfs" / "manifest.json"
 
 
