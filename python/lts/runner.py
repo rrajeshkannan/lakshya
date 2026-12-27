@@ -15,6 +15,7 @@ from lfs.final.publication import has_formation_provenance
 from lfs.layout import purpose_intent_path
 from lfs.reviewed_capital import load_reviewed_capital, reviewed_capital_path
 from core.hashing import sha256_file
+from core.persistence import write_text_atomic
 from lps.position_persistence import read_positions
 from lps.positions import validate_physical_book
 from lps.transaction_persistence import read_transactions
@@ -24,8 +25,17 @@ from .allocation_cascade import (
     build_allocation_cascade,
     build_folio_directory,
     export_cascade_review_csv,
-    export_transition_slices_csv,
+    export_materialized_transition_rows,
+    materialized_transition_rows,
 )
+from .execution_playbook import (
+    ExecutionPlaybookRow,
+    build_execution_playbook,
+    execution_playbook_csv_rows,
+    export_execution_playbook_csv,
+    format_redemption_summary,
+)
+from .tax_preflight import investor_tax_from_slices, render_tax_preflight
 from .additional_investment import AdditionalInvestment, export_additional_investments_csv
 from .monthly_investment import build_monthly_investments, export_monthly_investments_csv, load_monthly_commitments
 from .current_input import CurrentInput, classify_current_positions
@@ -46,6 +56,8 @@ DEFAULT_LTS_ROOT = DATA_DIR / "lts"
 DEFAULT_TRANSITION_MANIFEST_PATH = DATA_DIR / "lps" / "transition_manifest.json"
 DEFAULT_PURCHASE_CONSTRAINTS_PATH = DATA_DIR / "lps" / "purchase_constraints.csv"
 
+TRANSITION_CONTRACT_VERSION = 10
+
 ACTIVE_ARTIFACTS = (
     "materialized_transition_slices.csv",
     "cascade_review.csv",
@@ -65,6 +77,8 @@ class LtsRunResult:
     cascade: AllocationCascade
     as_of: date | None
     lot_locks_applied: bool
+    slice_rows: tuple[dict[str, str], ...]
+    playbook: tuple[ExecutionPlaybookRow, ...]
     reviewed_capital_sha256: str | None = None
     monthly_investments: tuple[AdditionalInvestment, ...] = ()
     source_hashes: dict[str, str] = field(default_factory=dict)
@@ -211,6 +225,9 @@ def run_lts_transition(
             build_folio_directory(persisted_positions), cascade.additional_investments,
         ) if reviewed_hash is not None else ()
     )
+    # Use the same validated execution quantities for every consumer.
+    slice_rows = materialized_transition_rows(cascade.materialized_slices)
+    playbook = build_execution_playbook(slice_rows)
     preflight = None
     if purchase_constraints_path is not None:
         if valuation_date is None:
@@ -219,6 +236,7 @@ def run_lts_transition(
             rules=load_purchase_rules(purchase_constraints_path), as_of=valuation_date,
             slices=cascade.slices, additional=cascade.additional_investments,
             monthly=monthly_investments, existing_positions=persisted_positions,
+            playbook=playbook,
         )
     if source_hashes != {name: sha256_file(path) for name, path in sources.items() if path.is_file()}:
         raise ValueError("LTS source evidence changed during planning.")
@@ -229,6 +247,8 @@ def run_lts_transition(
         cascade=cascade,
         as_of=valuation_date,
         lot_locks_applied=lot_locks_applied,
+        slice_rows=slice_rows,
+        playbook=playbook,
         reviewed_capital_sha256=reviewed_hash,
         monthly_investments=monthly_investments,
         source_hashes=source_hashes,
@@ -269,7 +289,7 @@ def _write_manifest(
     locked = [item for item in result.cascade.slices if item.locked]
     payload = {
         "contract": "LTS_TRANSITION",
-        "contract_version": 10,
+        "contract_version": TRANSITION_CONTRACT_VERSION,
         "as_of": as_of,
         "position_count": len(result.positions),
         "slice_count": len(result.cascade.slices),
@@ -310,12 +330,10 @@ def persist_lts_artifacts(
     tax_path = lts_root / "tax_preflight_report.txt"
     manifest_path = lts_root / "manifest.json"
 
-    _write_text(slices_path, export_transition_slices_csv(result.cascade.slices))
+    _write_text(slices_path, export_materialized_transition_rows(result.slice_rows))
     _write_text(review_path, export_cascade_review_csv(result.cascade.review))
 
-    from .execution_playbook import write_execution_playbook
-
-    write_execution_playbook(slices_path, playbook_path)
+    write_text_atomic(playbook_path, export_execution_playbook_csv(result.playbook))
     artifacts = {
         "materialized_transition_slices": slices_path.name,
         "cascade_review": review_path.name,
@@ -327,15 +345,13 @@ def persist_lts_artifacts(
         "execution_playbook": playbook_path,
     }
     if result.lot_locks_applied:
-        from .tax_preflight import write_tax_preflight_report
-
-        write_tax_preflight_report(
-            slices_path=slices_path,
+        tax_report = render_tax_preflight(investor_tax_from_slices(
+            result.slice_rows,
             transactions_path=transactions_path,
             fund_scope_path=fund_scope_path,
             as_of=date.fromisoformat(as_of),
-            destination=tax_path,
-        )
+        ))
+        _write_text(tax_path, tax_report)
         artifacts["tax_preflight_report"] = tax_path.name
         written["tax_preflight_report"] = tax_path
     investment_path = lts_root / "additional_investment_plan.csv"
@@ -385,7 +401,6 @@ def _print_runner_and_lock_audit() -> None:
 
 
 def _proposal_orders(lines) -> list[dict[str, object]]:
-    orders: list[dict[str, object]] = []
     reader = csv.DictReader(lines)
     required = (
         "source_investor",
@@ -403,8 +418,13 @@ def _proposal_orders(lines) -> list[dict[str, object]]:
         raise ValueError(
             f"playbook is missing columns: {', '.join(missing)}"
         )
-    for index, row in enumerate(reader, start=1):
-        if "order_id" in (reader.fieldnames or ()) and row["order_id"] != f"ORD-{index:03d}":
+    return _orders_from_playbook_rows(reader)
+
+
+def _orders_from_playbook_rows(rows) -> list[dict[str, object]]:
+    orders: list[dict[str, object]] = []
+    for index, row in enumerate(rows, start=1):
+        if "order_id" in row and row["order_id"] != f"ORD-{index:03d}":
             raise ValueError("Playbook order ID does not match the canonical sequence.")
         orders.append({
             "order_id": row.get("order_id") or f"ORD-{index:03d}",
@@ -467,6 +487,10 @@ def write_transition_manifest(
     with playbook_path.open(newline="", encoding="utf-8") as handle:
         orders = _proposal_orders(handle)
 
+    return _publish_transition_manifest(destination, as_of, contract_version, orders)
+
+
+def _publish_transition_manifest(destination: Path, as_of: str, contract_version: int, orders) -> Path:
     document = {
         "as_of": as_of,
         "manifest_id": f"MAN-{as_of}-01",
@@ -513,12 +537,9 @@ def main() -> None:
                                 purchase_constraints_path=args.purchase_constraints)
     print(f"Capital source: {'reviewed' if result.reviewed_capital_sha256 else 'legacy CURRENT'}")
     # Protect the outstanding order book BEFORE overwriting reviewed LTS artifacts.
-    from io import StringIO
-    from .execution_playbook import build_execution_playbook, export_execution_playbook_csv
-    preview = export_execution_playbook_csv(build_execution_playbook(
-        list(csv.DictReader(StringIO(export_transition_slices_csv(result.cascade.slices))))))
-    _existing_proposal_matches(DEFAULT_TRANSITION_MANIFEST_PATH, inferred_as_of, 10,
-                               _proposal_orders(StringIO(preview)))
+    orders = _orders_from_playbook_rows(execution_playbook_csv_rows(result.playbook))
+    _existing_proposal_matches(DEFAULT_TRANSITION_MANIFEST_PATH, inferred_as_of,
+                               TRANSITION_CONTRACT_VERSION, orders)
     written = persist_lts_artifacts(result, as_of=inferred_as_of)
     if result.purchase_preflight is not None:
         print(f"Purchase preflight: {result.purchase_preflight['status']}")
@@ -544,12 +565,7 @@ def main() -> None:
         path = written.get(name)
         if path is not None:
             print(f"{name}: {path.relative_to(PROJECT_ROOT)}")
-    from .execution_playbook import format_redemption_summary, read_transition_slice_rows, build_execution_playbook
-
-    playbook_rows = build_execution_playbook(
-        read_transition_slice_rows(written["materialized_transition_slices"])
-    )
-    print(format_redemption_summary(playbook_rows))
+    print(format_redemption_summary(result.playbook))
     tax_path = written.get("tax_preflight_report")
     if tax_path is not None:
         print(tax_path.read_text(encoding="utf-8"), end="")
@@ -557,10 +573,8 @@ def main() -> None:
             "Cost basis is FIFO acquisition amount on lots the lock rules leave "
             "sellable. Section 112A grandfathering is not applied."
         )
-    transition_manifest = write_transition_manifest(
-        lts_manifest_path=written["manifest"],
-        playbook_path=written["execution_playbook"],
-        destination=DEFAULT_TRANSITION_MANIFEST_PATH,
+    transition_manifest = _publish_transition_manifest(
+        DEFAULT_TRANSITION_MANIFEST_PATH, inferred_as_of, TRANSITION_CONTRACT_VERSION, orders,
     )
     print(f"transition_manifest: {transition_manifest.relative_to(PROJECT_ROOT)}")
     print(f"LTS review manifest SHA-256: {sha256_file(written['manifest'])}")

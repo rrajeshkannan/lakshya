@@ -15,10 +15,10 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 from .additional_investment import AdditionalInvestment
-from .allocation_cascade import TransitionSlice, export_transition_slices_csv
-from .execution_playbook import build_execution_playbook
+from .allocation_cascade import (TransitionSlice, materialize_transition_slices,
+                                 materialized_transition_rows)
+from .execution_playbook import ExecutionPlaybookRow, build_execution_playbook
 from .models import TransitionDisposition
-from io import StringIO
 
 FIELDS = ("isin", "kind", "minimum", "increment", "increment_basis",
           "verified_on", "valid_until", "source")
@@ -134,7 +134,8 @@ def assess_amount(rules: Mapping[tuple[str, str], PurchaseRule], *, isin: str,
 def purchase_preflight(*, rules, as_of: date, slices: Sequence[TransitionSlice],
                        additional: Sequence[AdditionalInvestment],
                        monthly: Sequence[AdditionalInvestment],
-                       existing_positions=()) -> dict:
+                       existing_positions=(),
+                       playbook: Sequence[ExecutionPlaybookRow] | None = None) -> dict:
     """Check all purchase paths with no change to economic funding.
 
     An existing folio with retained units is additional; for a new/empty/
@@ -167,7 +168,8 @@ def purchase_preflight(*, rules, as_of: date, slices: Sequence[TransitionSlice],
     # The playbook owns the canonical grouping and order sequence. Estimate
     # source redemption value using the rounded execution units and source NAV;
     # never treat this as actual net proceeds or target allotment.
-    playbook = build_execution_playbook(list(csv.DictReader(StringIO(export_transition_slices_csv(slices)))))
+    if playbook is None:
+        playbook = build_execution_playbook(materialized_transition_rows(materialize_transition_slices(slices)))
     source_nav = {(s.current_investor,s.current_folio,s.current_isin): s.nav for s in slices}
     for index, order in enumerate(playbook, start=1):
         amount = order.units_to_redeem * source_nav[(order.source_investor,order.source_folio,order.source_isin)]
