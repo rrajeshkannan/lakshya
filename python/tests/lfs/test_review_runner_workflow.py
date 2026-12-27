@@ -213,8 +213,9 @@ def test_additional_funding_review_and_commit_without_creating_positions(tmp_pat
     with artifacts["additional_investment_plan"].open(newline="") as handle:
         investments = list(csv.DictReader(handle))
     assert sum((D(row["investment_amount"]) for row in investments), D(0)) == D(50)
-    assert set(investments[0]) == {"investor", "folio", "isin", "slice", "purpose",
+    assert set(investments[0]) == {"as_of", "investor", "folio", "isin", "scheme_name", "slice", "purpose",
                                    "pre_rounding_amount", "investment_amount", "rounding_delta"}
+    assert all(row["as_of"] == AS_OF and row["scheme_name"] == "" for row in investments)
     manifest = json.loads(artifacts["manifest"].read_text())
     assert D(manifest["portfolio_market_value"]) == D(300)
     assert D(manifest["additional_capital"]) == D(50)
@@ -223,6 +224,7 @@ def test_additional_funding_review_and_commit_without_creating_positions(tmp_pat
     with artifacts["monthly_sip_plan"].open(newline="") as handle:
         monthly = list(csv.DictReader(handle))
     assert sum((D(row["monthly_sip_amount"]) for row in monthly), D(0)) == D(30)
+    assert all(row["as_of"] == AS_OF and row["scheme_name"] == "" for row in monthly)
     assert {row["investor"]: sum((D(item["monthly_sip_amount"]) for item in monthly if item["investor"] == row["investor"]), D(0)) for row in monthly} == {"Amma": D(15), "Appanna": D(15)}
     assert {(row["investor"], row["purpose"], row["isin"]): (row["folio"], row["slice"]) for row in monthly} == {(row["investor"], row["purpose"], row["isin"]): (row["folio"], row["slice"]) for row in investments}
     pending = write_transition_manifest(lts_manifest_path=artifacts["manifest"],

@@ -107,7 +107,8 @@ def seed(root):
         navs = [100 / growth ** ((pd.Timestamp(T) - dt).days / 365.25) for dt in history] + [100.0] * 31
         NavEvidenceStore(data / "nav" / f"{isin}.json").create(
             isin=isin, scheme_code=index, source="synthetic", retrieved_at="2026-10-07T00:00:00+05:30",
-            nav=pd.DataFrame({"date": dates, "nav": navs}))
+            nav=pd.DataFrame({"date": dates, "nav": navs}),
+            scheme_metadata={"schemeName": "Synthetic Fund X, Direct Growth"} if isin == "X" else {})
     observe(root, "Amma", [tx(date(2015, 1, 1), "Purchase", "Amma", "X1", "X", 100, 5000, 50, "opening")])
     observe(root, "Appanna", [tx(date(2015, 1, 1), "Purchase", "Appanna", "Y1", "Y", 100, 5000, 50, "opening")])
     initial = root / "initial_attribution.csv"
@@ -193,6 +194,8 @@ def test_annual_review_transition_and_staggered_execution(workspace):
     for filename, column, expected in (("additional_investment_plan.csv", "investment_amount", D(1000)),
                                        ("monthly_sip_plan.csv", "monthly_sip_amount", D(150))):
         values = rows(lts / filename)
+        assert all(r["as_of"] == AS_OF and r["isin"] == "X"
+                   and r["scheme_name"] == "Synthetic Fund X, Direct Growth" for r in values)
         assert {investor: sum((D(r[column]) for r in values if r["investor"] == investor), D(0))
                 for investor in ("Amma", "Appanna")} == {"Amma": expected, "Appanna": expected}
     assert (ledger.read_bytes(), positions.read_bytes()) == original
@@ -207,7 +210,11 @@ def test_annual_review_transition_and_staggered_execution(workspace):
     for purpose, gap in (("Education", D(8000)), ("Retirement", D(4000))):
         planned = sum((D(o["units_to_redeem"])*100 for o in orders if o["purpose"] == purpose), D(0))
         assert abs(planned - gap*D(5)/6) <= D("0.10")*len(orders)
-    assert [r["order_id"] for r in rows(lts / "execution_playbook.csv")] == [o["order_id"] for o in orders]
+    playbook = rows(lts / "execution_playbook.csv")
+    assert [r["order_id"] for r in playbook] == [o["order_id"] for o in orders]
+    assert all(r["as_of"] == AS_OF and r["source_scheme_name"] == ""
+               and r["target_scheme_name"] == "Synthetic Fund X, Direct Growth" for r in playbook)
+    assert all(not ({"source_scheme_name", "target_scheme_name", "as_of"} & set(o)) for o in orders)
     # Explicitly accept virtual re-slicing before physical trades.
     cli(root, "lps.runner", "--as-of", AS_OF, "--accept-retained", sha256_file(lts / "manifest.json"))
     ps, ts = book(root)
@@ -433,7 +440,11 @@ def test_lts_reuses_one_executable_proposal(workspace, monkeypatch, capsys):
 
     # Independent file-based recovery adapters still reproduce the publication.
     regenerated = root / "regenerated_playbook.csv"
-    execution_playbook.write_execution_playbook(lts / "materialized_transition_slices.csv", regenerated)
+    from lts.execution_artifacts import ExecutionArtifactContext
+    execution_playbook.write_execution_playbook(
+        lts / "materialized_transition_slices.csv", regenerated,
+        context=ExecutionArtifactContext(AS_OF, data / "nav"),
+    )
     assert regenerated.read_bytes() == (lts / "execution_playbook.csv").read_bytes()
     regenerated_manifest = root / "regenerated_manifest.json"
     runner.write_transition_manifest(lts_manifest_path=lts / "manifest.json",

@@ -14,6 +14,7 @@ from io import StringIO
 from pathlib import Path
 from typing import Mapping, Sequence
 from core.persistence import write_text_atomic
+from .execution_artifacts import ExecutionArtifactContext
 
 UNIT_QUANTUM = Decimal("0.001")
 PERCENT_QUANTUM = Decimal("0.000001")
@@ -251,10 +252,13 @@ def format_redemption_summary(rows: Sequence[ExecutionPlaybookRow]) -> str:
 def write_execution_playbook(
     slices_path: Path,
     destination: Path,
+    *,
+    context: ExecutionArtifactContext | None = None,
 ) -> tuple[Path, tuple[ExecutionPlaybookRow, ...]]:
-    """Read cascade slices and write ``execution_playbook.csv`` atomically."""
+    """Rebuild canonical orders; supply the original export context for the dated human view."""
     rows = build_execution_playbook(read_transition_slice_rows(slices_path))
-    write_text_atomic(destination, export_execution_playbook_csv(rows))
+    text = export_execution_playbook_csv(rows)
+    write_text_atomic(destination, context.playbook(text) if context is not None else text)
     return destination, rows
 
 

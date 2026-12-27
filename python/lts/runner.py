@@ -30,6 +30,7 @@ from .allocation_cascade import (
     export_materialized_transition_rows,
     materialized_transition_rows,
 )
+from .execution_artifacts import ExecutionArtifactContext
 from .execution_playbook import (
     ExecutionPlaybookRow,
     build_execution_playbook,
@@ -297,10 +298,12 @@ def persist_lts_artifacts(
     lts_root: Path = DEFAULT_LTS_ROOT,
     transactions_path: Path = DEFAULT_TRANSACTIONS_PATH,
     fund_scope_path: Path = DEFAULT_FUND_SCOPE_PATH,
+    nav_dir: Path | None = None,
 ) -> dict[str, Path]:
     """Write the cascade book, its playbook, the tax sheet, and the manifest."""
     if not as_of.strip():
         raise ValueError("as_of must be non-blank.")
+    context = ExecutionArtifactContext(as_of, nav_dir if nav_dir is not None else lts_root.parent / "nav")
     slices_path = lts_root / "materialized_transition_slices.csv"
     review_path = lts_root / "cascade_review.csv"
     playbook_path = lts_root / "execution_playbook.csv"
@@ -310,7 +313,7 @@ def persist_lts_artifacts(
     _write_text(slices_path, export_materialized_transition_rows(result.slice_rows))
     _write_text(review_path, export_cascade_review_csv(result.cascade.review))
 
-    write_text_atomic(playbook_path, export_execution_playbook_csv(result.playbook))
+    write_text_atomic(playbook_path, context.playbook(export_execution_playbook_csv(result.playbook)))
     artifacts = {
         "materialized_transition_slices": slices_path.name,
         "cascade_review": review_path.name,
@@ -333,14 +336,14 @@ def persist_lts_artifacts(
         written["tax_preflight_report"] = tax_path
     investment_path = lts_root / "additional_investment_plan.csv"
     if result.cascade.additional_investments:
-        _write_text(investment_path, export_additional_investments_csv(result.cascade.additional_investments))
+        _write_text(investment_path, context.funding(export_additional_investments_csv(result.cascade.additional_investments)))
         artifacts["additional_investment_plan"] = investment_path.name
         written["additional_investment_plan"] = investment_path
     else:
         investment_path.unlink(missing_ok=True)
     monthly_path = lts_root / "monthly_sip_plan.csv"
     if result.monthly_investments:
-        _write_text(monthly_path, export_monthly_investments_csv(result.monthly_investments))
+        _write_text(monthly_path, context.funding(export_monthly_investments_csv(result.monthly_investments)))
         artifacts["monthly_sip_plan"] = monthly_path.name
         written["monthly_sip_plan"] = monthly_path
     else:
