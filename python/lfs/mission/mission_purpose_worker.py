@@ -56,6 +56,7 @@ def run_mission_purpose(purpose: Purpose, identities: list[str], funds_by_isin,
                 "observed_upper_return": assessment.observed_upper_return,
             }
         )
+        # Only finite-target Purposes must meet a return requirement to reach Protection.
         if (
             not purpose.has_achievability
             or assessment.status == AchievabilityStatus.WITHIN_OBSERVED_TERRAIN
@@ -77,6 +78,7 @@ def run_mission_purpose(purpose: Purpose, identities: list[str], funds_by_isin,
         as_of=as_of,
     )
 
+    # Compare downside only among qualified candidates; Protection cannot rescue an unqualified one.
     protected = protection_frontier(qualified)
     mission_path = mission_survivors_path(workspace.output_dir, purpose.name)
     workspace.write_rows(

@@ -154,6 +154,8 @@ def load_reviewed_capital(
         committed_sip = sum((working_money(row["monthly_plan"].strip() or "0") for row in intent), ZERO)
         if committed_sip != baseline_sip + extra_sip:
             raise ValueError("Committed monthly SIP does not conserve the reviewed funding budget.")
+    # Reconstruct the exact TARGET from verified observations and the reviewed funding,
+    # rather than treating the published TARGET values as editable instructions.
     calculated = target_capital(current, reviewed, additional_capital=extra)
     if {name: money(value) for name, value in recorded.items()} != calculated:
         raise ValueError("Recorded TARGET capital does not match the reviewed allocation.")

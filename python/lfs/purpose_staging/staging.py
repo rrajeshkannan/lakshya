@@ -482,6 +482,7 @@ def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR,
     deferred = _DeferredLogger()
     after = _apply_levers(before, rows, turn, deferred)
     ledger = _read_csv(directory / "reconciliation_ledger.csv")
+    # Releases and changes in new funding establish the common pools available for this turn.
     pool_capital, pool_sip = _release_deltas(before, after, turn, deferred, float(state["pool_capital"]), float(state["pool_monthly_sip"]), ledger)
     pool_capital, extra_capital = _revise_funding(pool_capital, state["additional_capital"], additional_capital, label="CAPITAL", turn=turn, ledger=ledger, logger=deferred)
     pool_sip, extra_sip = _revise_funding(pool_sip, state["additional_monthly_sip"], additional_monthly_sip, label="SIP", turn=turn, ledger=ledger, logger=deferred)
@@ -494,6 +495,7 @@ def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR,
     required_by_purpose = {name: required_annual_return(purpose, allow_unfunded=True)
                            for name, purpose in purposes.items()}
     required_purposes = {name for name, purpose in purposes.items() if purpose.has_achievability}
+    # Reassess the funding requirement against frozen FINAL evidence without choosing a new Composition.
     observed = _observed_upper_returns(data_dir, as_of, required_purposes=required_purposes)
     evidence_hashes = {name: sha256_file(achievability_path(data_dir.parent / "output", name)) for name in required_purposes if name in observed}
     results: list[dict[str, Any]] = []
@@ -521,6 +523,7 @@ def run_turn(as_of: str, turn_path: Path, *, data_dir: Path = DATA_DIR,
             "status": status,
         })
 
+    # Complete budget and evidence checks before replacing the working revision.
     _write_csv(staged_path, PURPOSE_FIELDS, list(after.values()))
     _write_csv(directory / "reconciliation_ledger.csv", LEDGER_FIELDS, ledger)
     _write_csv(directory / "achievability_latest.csv", RESULT_FIELDS, results)
@@ -555,6 +558,7 @@ def commit_staging(as_of: str, *, data_dir: Path = DATA_DIR) -> Path:
     current = complete_purpose_capital(exact_purpose_capital_from_positions(positions_path), staged_rows)
     reviewed = {name: working_money(row["value"]) for name, row in staged_rows.items()}
     target = target_capital(current, reviewed, additional_capital=working_money(state["additional_capital"]))
+    # A zero-turn commit can approve CURRENT, but cannot authorize redistribution.
     if state["working_revision"] == 0 and target != current:
         raise ValueError("Capital redistribution requires a completed review turn.")
     for name, row in staged_rows.items():

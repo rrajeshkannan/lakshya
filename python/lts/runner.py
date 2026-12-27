@@ -171,6 +171,8 @@ def run_lts_transition(
             mismatch_message="Position units disagree with the Transaction ledger; reconcile LPS before planning.",
         )
     current_capital = aggregate_purpose_capital(current_input.active_positions)
+    # Committed Purpose Staging alone authorizes TARGET funding. CURRENT supplies the
+    # observed capital against which that authorization is reconciled.
     reviewed = load_reviewed_capital(
         publication, as_of=summary_as_of, purposes_path=purposes_path,
         positions_path=positions_path, summary_path=purpose_summaries_path,
@@ -342,6 +344,7 @@ def persist_lts_artifacts(
     else:
         monthly_path.unlink(missing_ok=True)
     artifacts["manifest"] = manifest_path.name
+    # Bind source and artifact hashes only after every planned artifact is written.
     _write_manifest(result, manifest_path, as_of=as_of, artifacts=artifacts)
     written["manifest"] = manifest_path
     return written

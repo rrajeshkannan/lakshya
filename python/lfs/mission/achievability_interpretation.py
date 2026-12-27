@@ -78,6 +78,8 @@ def assess_achievability(
             observed_upper_return=None,
         )
 
+    # The best observed rolling return defines the historical feasibility boundary,
+    # not an expected return or probability of meeting the target.
     observed_upper = evidence.maximum
     status = (
         AchievabilityStatus.WITHIN_OBSERVED_TERRAIN

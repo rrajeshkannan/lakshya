@@ -176,6 +176,8 @@ def _materialize_missing_mission_evidence(identities: list[str], funds_by_isin) 
 
 
 def _run_mission_from_global(purposes, funds_by_isin, *, max_workers, skip_existing: bool) -> None:
+    # Every Purpose starts from the same global survivor set. Funding changes only
+    # the Purpose-specific gate, not the upstream comparative analysis.
     identities = _load_global_identities()
     runnable = [
         purpose for purpose in purposes
