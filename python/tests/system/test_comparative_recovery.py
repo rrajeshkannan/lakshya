@@ -146,9 +146,9 @@ def test_interrupted_composition_stage_reuses_completed_work(comparative, tmp_pa
     # Run as a script module with a guarded entry point for spawn workers.
     (root / "interrupt_formation.py").write_text("""
 def main():
-    from lfs.mission import resilient_pipeline as pipeline
+    from lfs.mission import composition_evidence_stage as evidence_stage
     from lfs.runner import main as run
-    original = pipeline.persist_fingerprint
+    original = evidence_stage.persist_fingerprint
     completed = 0
     def interrupt_after_two(*args, **kwargs):
         nonlocal completed
@@ -157,7 +157,7 @@ def main():
         if completed == 2:
             raise RuntimeError("SYSTEM_ACCEPTANCE_INTERRUPTED_AFTER_TWO")
         return result
-    pipeline.persist_fingerprint = interrupt_after_two
+    evidence_stage.persist_fingerprint = interrupt_after_two
     run()
 
 if __name__ == "__main__":

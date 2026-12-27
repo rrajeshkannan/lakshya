@@ -28,8 +28,7 @@ from lfs.layout import (
     mission_survivors_path,
 )
 from lfs.mission.resilient_pipeline import run as run_mission, _prepare_purpose_inputs, _purpose_inputs_sha256
-from lfs.mission.mission_stage import MissionCheckpointDeps, MissionStage
-from lfs.mission.durable_stage_output import is_valid_csv_checkpoint
+from lfs.mission.mission_stage import mission_checkpoint_valid
 from lfs.mission.models import Purpose
 from lfs.final.publication import declared_names, publish_final_review
 
@@ -115,12 +114,11 @@ def run_final_stage(
             raise ValueError(f"Unknown Purpose(s): {sorted(unknown)}")
         purposes = [purpose for purpose in purposes if purpose.name in requested]
 
-    mission_stage = MissionStage(MissionCheckpointDeps(
-        output_dir=OUTPUT_DIR, as_of_string=lambda: as_of, sha256=sha256_file,
-        purpose_inputs_sha256=_purpose_inputs_sha256, is_valid_csv_checkpoint=is_valid_csv_checkpoint,
-    ))
     for purpose in purposes:
-        if not mission_stage.checkpoint_valid(purpose):
+        if not mission_checkpoint_valid(
+            purpose, output_dir=OUTPUT_DIR, as_of=as_of,
+            purpose_inputs_sha256=_purpose_inputs_sha256,
+        ):
             raise ValueError(f"Invalid MISSION checkpoint for {purpose.name}; rerun MISSION before FINAL.")
         mission_path = mission_survivors_path(OUTPUT_DIR, purpose.name)
         if not mission_path.is_file():
