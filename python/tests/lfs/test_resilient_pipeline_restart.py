@@ -26,15 +26,13 @@ def _configure(tmp_path: Path, monkeypatch):
     purposes = tmp_path / "purposes.csv"
     purposes.write_text("name,due,desired,monthly_plan\nEdu_B,2031-01-01,5500000,40000\n", encoding="utf-8")
     monkeypatch.setattr(pipeline, "PURPOSES_PATH", purposes)
-    monkeypatch.setattr(pipeline, "_RUN_MANIFEST", {
-        "as_of": AS_OF, "stages": {},
-        "purpose_inputs": {
-            "contract_version": 3, "as_of": AS_OF,
-            "purpose_intent_sha256": sha256_file(purposes),
-            "capital_by_purpose": {"Edu_B": "1000"},
-            "source_hashes": {"fixture": "1"},
-        },
-    })
+    monkeypatch.setattr(pipeline, "_RUN_MANIFEST", {"as_of": AS_OF, "stages": {}})
+    pipeline._write_provenance(AS_OF, {
+        "contract_version": 3, "as_of": AS_OF,
+        "purpose_intent_sha256": sha256_file(purposes),
+        "capital_by_purpose": {"Edu_B": "1000"},
+        "source_hashes": {"fixture": "1"},
+    }, {})
     pipeline._write_manifest()
     return output
 
@@ -104,10 +102,12 @@ def test_manifest_progress_does_not_change_purpose_input_digest(tmp_path, monkey
     _write_global(output)
     _write_mission(output)
     before = pipeline._purpose_inputs_sha256(AS_OF)
+    durable_before = pipeline.MANIFEST_PATH.read_bytes()
     pipeline._RUN_MANIFEST["stages"]["mission"] = {"status": "running"}
     pipeline._RUN_MANIFEST["run_id"] = "another-run"
     pipeline._write_manifest()
     assert pipeline._purpose_inputs_sha256(AS_OF) == before
+    assert pipeline.MANIFEST_PATH.read_bytes() == durable_before
     # A spawned worker has no inherited in-memory run state.
     monkeypatch.setattr(pipeline, "_RUN_MANIFEST", None)
     assert pipeline._purpose_inputs_sha256(AS_OF) == before
@@ -120,8 +120,10 @@ def test_changed_capital_invalidates_mission_not_global(tmp_path, monkeypatch):
     purpose = pipeline.Purpose(name="Edu_B", horizon_years=4, capital=0.0)
     global_before = global_survivors_path(output).read_bytes()
     assert pipeline._mission_checkpoint_valid(purpose)
-    pipeline._RUN_MANIFEST["purpose_inputs"]["capital_by_purpose"]["Edu_B"] = "1001"
-    pipeline._write_manifest()
+    import json
+    evidence = json.loads(pipeline.MANIFEST_PATH.read_text())
+    evidence["purpose_inputs"]["capital_by_purpose"]["Edu_B"] = "1001"
+    pipeline._write_provenance(AS_OF, evidence["purpose_inputs"], evidence["analytical_inputs"])
     assert not pipeline._mission_checkpoint_valid(purpose)
     assert global_survivors_path(output).read_bytes() == global_before
 
@@ -142,8 +144,10 @@ def test_changed_source_hash_invalidates_mission_checkpoint(tmp_path, monkeypatc
     _write_mission(output)
     purpose = pipeline.Purpose(name="Edu_B", horizon_years=4, capital=0.0)
     assert pipeline._mission_checkpoint_valid(purpose)
-    pipeline._RUN_MANIFEST["purpose_inputs"]["source_hashes"]["fixture"] = "changed"
-    pipeline._write_manifest()
+    import json
+    evidence = json.loads(pipeline.MANIFEST_PATH.read_text())
+    evidence["purpose_inputs"]["source_hashes"]["fixture"] = "changed"
+    pipeline._write_provenance(AS_OF, evidence["purpose_inputs"], evidence["analytical_inputs"])
     assert not pipeline._mission_checkpoint_valid(purpose)
 
 

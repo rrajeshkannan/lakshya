@@ -180,7 +180,7 @@ if __name__ == "__main__":
     assert remaining
     (directory / f"{remaining[0]}.json").write_text('{"schema_version":')
     run_formation(root, 2)
-    stage = payload(root / "data" / "lfs" / "manifest.json")["stages"]["composition_evidence"]
+    stage = payload(root / "output" / ".runtime" / "formation_run.json")["stages"]["composition_evidence"]
     assert stage["reused"] == 2
     assert stage["newly_computed"] == len(candidates(baseline)) - 2
     for name, prior in completed.items():

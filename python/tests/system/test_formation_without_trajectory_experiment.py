@@ -11,10 +11,11 @@ def test_full_and_resumed_formation_feed_staging_and_lts_without_experiment(tmp_
     intent.write_text(intent.read_text() + "Reserve,,,0\n")
     legacy = output / "stages/trajectory_observations"
     manifest = data / "lfs/manifest.json"
+    progress = output / ".runtime/formation_run.json"
 
     formation(root)
     assert not legacy.exists()
-    assert "trajectory" not in payload(manifest)["stages"]
+    assert "trajectory" not in payload(progress)["stages"]
     summaries = data / "lfs/purpose_summaries.csv"
     assert {r["purpose"] for r in rows(summaries)} == {"Education", "Retirement", "Reserve"}
     finite = rows(output / "goals/Education/achievability_Education.csv")[0]
@@ -31,7 +32,12 @@ def test_full_and_resumed_formation_feed_staging_and_lts_without_experiment(tmp_
         *output.glob("stages/mission_survivors_*.csv"),
         *output.glob("goals/*/final_*_summary.csv"),
     )}
+    durable = manifest.read_bytes()
     publication = payload(manifest)["final_publication"]
+    assert set(payload(manifest)) == {"as_of", "purpose_inputs", "analytical_inputs", "final_publication"}
+    assert payload(progress)["status"] == "complete"
+    assert "purpose_inputs" not in payload(progress)
+    assert "analytical_inputs" not in payload(progress)
 
     # An interrupted annual run may still have old experimental output.
     # Recovery must neither validate nor regenerate those retired files.
@@ -42,7 +48,8 @@ def test_full_and_resumed_formation_feed_staging_and_lts_without_experiment(tmp_
         formation(root, "--resume-from", stage)
         assert all(p.read_bytes() == content for p, content in evidence.items())
         assert payload(manifest)["final_publication"] == publication
-        assert "trajectory" not in payload(manifest)["stages"]
+        assert manifest.read_bytes() == durable
+        assert "trajectory" not in payload(progress)["stages"]
         assert list(legacy.iterdir()) == [obsolete]
         assert obsolete.read_text() == "invalid obsolete marker"
 
