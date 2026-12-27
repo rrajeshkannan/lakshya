@@ -3,6 +3,7 @@ from decimal import Decimal
 import pytest
 
 from lps.positions import Position, PositionId
+from lps.purpose_capital import aggregate_purpose_capital, exact_purpose_capital_from_positions
 from lts.formation_intent import build_formation_intent
 from lts.models import FormationIntentRow
 
@@ -17,6 +18,9 @@ Amma,F1,AAA,10,60,600,Retirement
 Appanna,F2,BBB,5,200,1000,Retirement
 Amma,F3,CCC,20,100,2000,Edu_A
 """
+
+
+REVIEWED = {"Edu_A": Decimal("2000"), "Retirement": Decimal("1600")}
 
 
 def write_files(tmp_path):
@@ -34,13 +38,14 @@ def write_files(tmp_path):
     return purposes, positions, summaries
 
 
-def test_build_formation_intent_uses_lps_capital_and_final_weights(tmp_path):
+def test_build_formation_intent_uses_reviewed_capital_and_final_weights(tmp_path):
     purposes, positions, summaries = write_files(tmp_path)
 
     formation = build_formation_intent(
         purposes_path=purposes,
-        positions_path=positions,
+        current_capital=exact_purpose_capital_from_positions(positions),
         purpose_summaries_path=summaries,
+        reviewed_capital=REVIEWED,
     )
 
     assert formation.rows == (
@@ -61,8 +66,9 @@ def test_formation_intent_preserves_purpose_level_mapping(tmp_path):
 
     formation = build_formation_intent(
         purposes_path=purposes,
-        positions_path=positions,
+        current_capital=exact_purpose_capital_from_positions(positions),
         purpose_summaries_path=summaries,
+        reviewed_capital=REVIEWED,
     )
 
     assert [row.purpose for row in formation.rows] == [
@@ -90,8 +96,9 @@ def test_zero_position_purpose_has_zero_capital(tmp_path):
 
     formation = build_formation_intent(
         purposes_path=purposes,
-        positions_path=positions,
+        current_capital=exact_purpose_capital_from_positions(positions),
         purpose_summaries_path=summaries,
+        reviewed_capital={**REVIEWED, "Home": Decimal("0")},
     )
     assert next(row for row in formation.rows if row.purpose == "Home").target_capital == 0
 
@@ -107,8 +114,9 @@ def test_purpose_and_final_must_match(tmp_path):
     with pytest.raises(ValueError, match="Purpose/FINAL mismatch"):
         build_formation_intent(
             purposes_path=purposes,
-            positions_path=positions,
+            current_capital=exact_purpose_capital_from_positions(positions),
             purpose_summaries_path=summaries,
+            reviewed_capital=REVIEWED,
         )
 
 
@@ -124,12 +132,13 @@ def test_invalid_composition_identity_is_rejected(tmp_path):
     with pytest.raises(ValueError, match="Invalid Composition identity"):
         build_formation_intent(
             purposes_path=purposes,
-            positions_path=positions,
+            current_capital=exact_purpose_capital_from_positions(positions),
             purpose_summaries_path=summaries,
+            reviewed_capital=REVIEWED,
         )
 
 
-def test_supplied_current_population_overrides_raw_csv_capital(tmp_path):
+def test_supplied_current_capital_uses_validated_population_without_rereading_positions(tmp_path):
     purposes, positions, summaries = write_files(tmp_path)
     positions.write_text(
         POSITIONS
@@ -158,11 +167,12 @@ def test_supplied_current_population_overrides_raw_csv_capital(tmp_path):
         ),
     )
 
+    positions.unlink()
     formation = build_formation_intent(
         purposes_path=purposes,
-        positions_path=positions,
+        current_capital=aggregate_purpose_capital(current_positions),
         purpose_summaries_path=summaries,
-        current_positions=current_positions,
+        reviewed_capital=REVIEWED,
     )
 
     assert formation.rows == (
@@ -170,3 +180,25 @@ def test_supplied_current_population_overrides_raw_csv_capital(tmp_path):
         FormationIntentRow("Retirement", "AAA", Decimal("1600"), Decimal("0.6000")),
         FormationIntentRow("Retirement", "BBB", Decimal("1600"), Decimal("0.4000")),
     )
+
+
+
+def test_formation_intent_requires_reviewed_capital(tmp_path):
+    purposes, positions, summaries = write_files(tmp_path)
+    with pytest.raises(TypeError, match="reviewed_capital"):
+        build_formation_intent(purposes_path=purposes, current_capital=exact_purpose_capital_from_positions(positions),
+                               purpose_summaries_path=summaries)
+
+
+def test_reviewed_target_overrides_current_only_when_conserved(tmp_path):
+    purposes, positions, summaries = write_files(tmp_path)
+    kwargs = dict(purposes_path=purposes, current_capital=exact_purpose_capital_from_positions(positions),
+                  purpose_summaries_path=summaries)
+    target = {"Edu_A": Decimal("1800"), "Retirement": Decimal("1900")}
+    formation = build_formation_intent(**kwargs, reviewed_capital=target,
+                                       additional_capital=Decimal("100"))
+    assert {row.purpose: row.target_capital for row in formation.rows} == target
+    with pytest.raises(ValueError, match="does not conserve"):
+        build_formation_intent(**kwargs, reviewed_capital=target)
+    with pytest.raises(ValueError, match="Purpose coverage differs"):
+        build_formation_intent(**kwargs, reviewed_capital={"Edu_A": Decimal("3600")})

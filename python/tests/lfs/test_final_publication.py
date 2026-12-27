@@ -182,12 +182,12 @@ def test_annual_review_cannot_downgrade_to_legacy_provenance(tmp_path):
     kwargs = dict(as_of=T,purposes_path=data/"lfs"/"purpose.csv",
         positions_path=args["positions_path"],transactions_path=args["transactions_path"],
         purpose_summaries_path=data/"lfs"/"purpose_summaries.csv",
-        fund_scope_path=data/"lps"/"funds_in_scope.csv",allow_legacy_current_capital=True)
+        fund_scope_path=data/"lps"/"funds_in_scope.csv")
     with pytest.raises(ValueError,match="lacks complete Formation evidence"):
         run_lts_transition(**kwargs)
     path.unlink()
     shutil.rmtree(output)
-    with pytest.raises(ValueError,match="legacy mode is not applicable"):
+    with pytest.raises(FileNotFoundError,match="reviewed capital missing"):
         run_lts_transition(**kwargs)
 
 

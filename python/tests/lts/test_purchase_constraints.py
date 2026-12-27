@@ -10,7 +10,7 @@ from lts.allocation_cascade import TransitionSlice
 from lts.models import TransitionDisposition
 from lts.purchase_constraints import FIELDS, assess_amount, load_purchase_rules, purchase_preflight
 from lts.runner import persist_lts_artifacts, run_lts_transition
-from test_lts_runner import PURPOSES, POSITIONS, SUMMARIES
+from test_lts_runner import POSITIONS, prepare_reviewed_book
 
 T = date(2026,9,6)
 
@@ -98,17 +98,15 @@ def test_all_purchase_paths_and_prospective_folio_sequence(tmp_path):
 
 def test_runner_manifest_retains_economic_plan_and_hashes_rule_source(tmp_path):
     from core.hashing import sha256_file
-    intent,positions,summary=(tmp_path/n for n in ("purpose.csv","positions.csv","purpose_summaries.csv"))
-    intent.write_text(PURPOSES)
-    positions.write_text(POSITIONS.replace("Amma,F3,CCC,20,100,2000,Edu_A","Amma,F3,CCC,20,100,2000,Retirement"))
-    summary.write_text(SUMMARIES)
     rule_path=rules(tmp_path,"")
-    # Zero-position Purpose is valid; make the entire fund allocation move
-    # to one selected fund so the fixture exercises an actual redemption.
-    summary.write_text("purpose,primary_winner\nRetirement,AAA|AAA=1.0000\nEdu_A,CCC|CCC=1.0000\n")
-    args=dict(purposes_path=intent,positions_path=positions,purpose_summaries_path=summary,
-              fund_scope_path=tmp_path/"absent-scope.csv",transactions_path=tmp_path/"absent-transactions.csv",
-              allow_legacy_current_capital=True,as_of=T)
+    # Zero-position Purpose is valid; the reviewed target moves unselected
+    # holdings to a selected fund so the fixture exercises actual redemption.
+    args=prepare_reviewed_book(
+        tmp_path,
+        position_text=POSITIONS.replace("Amma,F3,CCC,20,100,2000,Edu_A",
+                                        "Amma,F3,CCC,20,100,2000,Retirement"),
+        summary_text="as_of,purpose,primary_winner\n2026-09-06,Retirement,AAA|AAA=1.0000\n2026-09-06,Edu_A,CCC|CCC=1.0000\n",
+    )
     baseline=run_lts_transition(**args)
     checked=run_lts_transition(**args,purchase_constraints_path=rule_path)
     assert checked.cascade==baseline.cascade and checked.formation==baseline.formation

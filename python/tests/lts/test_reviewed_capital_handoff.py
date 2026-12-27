@@ -69,23 +69,25 @@ def test_no_transfer_preserves_exact_capital_and_full_release_is_zero():
         target_capital(current, {"A": D("99"), "B": D("200")})
 
 
-def test_missing_publication_requires_explicit_legacy_mode(tmp_path):
+def test_missing_publication_requires_committed_review(tmp_path):
     data, args = fixture(tmp_path)
     with pytest.raises(FileNotFoundError, match="reviewed capital missing"):
         run_lts_transition(**args)
-    result = run_lts_transition(**args, allow_legacy_current_capital=True)
+    initialize_staging(AS_OF, data_dir=data)
+    commit_staging(AS_OF, data_dir=data)
+    result = run_lts_transition(**args)
     assert {row.purpose: row.target_capital for row in result.formation.rows} == {"A": D("100"), "B": D("200")}
-    assert result.reviewed_capital_sha256 is None
+    assert result.reviewed_capital_sha256
 
 
 @pytest.mark.parametrize("source", ["positions_path", "purposes_path", "purpose_summaries_path"])
-def test_changed_source_rejects_committed_allocation_even_in_legacy_mode(tmp_path, source):
+def test_changed_source_rejects_committed_allocation(tmp_path, source):
     data, args = fixture(tmp_path)
     commit_transfer(tmp_path, data)
     path = args[source]
     path.write_text(path.read_text() + "\n")
     with pytest.raises(ValueError, match="provenance mismatch"):
-        run_lts_transition(**args, allow_legacy_current_capital=True)
+        run_lts_transition(**args)
 
 
 def test_uncommitted_or_incomplete_review_cannot_be_used(tmp_path):
@@ -100,7 +102,7 @@ def test_uncommitted_or_incomplete_review_cannot_be_used(tmp_path):
     payload["status"] = "PREPARING"
     path.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match="publication is incomplete"):
-        run_lts_transition(**args, allow_legacy_current_capital=True)
+        run_lts_transition(**args)
 
 
 def test_changed_inputs_block_commit_without_mutating_intent(tmp_path):
@@ -152,11 +154,11 @@ def test_manual_working_capital_edit_cannot_be_committed(tmp_path):
         commit_staging(AS_OF, data_dir=data)
 
 
-def test_legacy_mode_cannot_bypass_uncommitted_new_review(tmp_path):
+def test_uncommitted_new_review_cannot_supply_target(tmp_path):
     data, args = fixture(tmp_path)
     initialize_staging(AS_OF, data_dir=data)
-    with pytest.raises(ValueError, match="legacy mode is not applicable"):
-        run_lts_transition(**args, allow_legacy_current_capital=True)
+    with pytest.raises(FileNotFoundError, match="reviewed capital missing"):
+        run_lts_transition(**args)
 
 
 def test_multi_turn_capital_and_sip_review_repurposes_retained_holding(tmp_path):
