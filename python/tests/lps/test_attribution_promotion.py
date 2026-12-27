@@ -32,7 +32,7 @@ def fixture(tmp_path, mixed=False):
                   "2020-01-01,Purchase,Appanna,F2,Y,10,200,20,initial\n"
                   + ("2020-01-01,Purchase,Amma,F3,Z,5,50,10,old\n2026-06-01,Purchase,Amma,F3,Z,5,50,10,recent\n" if mixed else ""))
     scope = lps / "funds_in_scope.csv"
-    scope.write_text("isin,asset_class,is_elss\nX,equity,no\nY,equity,no\nZ,equity,no\n")
+    scope.write_text("isin,asset_class,is_elss,formation_eligible\nX,equity,no,yes\nY,equity,no,yes\nZ,equity,no,yes\n")
     summary = lfs / "purpose_summaries.csv"
     summary.write_text("as_of,purpose,primary_winner\n2026-09-06,A,X|X=1.0\n2026-09-06,B,Y|Y=1.0\n")
     initialize_staging(AS_OF.isoformat(), data_dir=data)
