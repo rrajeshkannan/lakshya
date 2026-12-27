@@ -33,7 +33,7 @@ def setup(tmp_path):
     intent=lfs/"purpose.csv"
     intent.write_text("name,due,desired,monthly_plan\nA,NA,,\nB,NA,,\n")
     scope=lps/"funds_in_scope.csv"
-    scope.write_text("isin,asset_class,is_elss\nX,equity,no\nY,debt,no\n")
+    scope.write_text("isin,asset_class,is_elss,formation_eligible\nX,equity,no,yes\nY,debt,no,yes\n")
     NavEvidenceStore(data/"nav"/"Y.json").create(
         isin="Y",scheme_code=2,source="synthetic",retrieved_at="2026-09-16T00:00:00+05:30",
         nav=pd.DataFrame({"date":["2026-09-01","2026-09-10","2026-09-15"],"nav":[20.0,21.0,22.0]}))
@@ -95,7 +95,7 @@ def test_whole_family_archive_drops_closed_purpose(tmp_path):
 def alter_analytical_sources(data, change):
     scope = data / "lps" / "funds_in_scope.csv"
     if change == "remove":
-        scope.write_text("isin,asset_class,is_elss\nX,equity,no\n")
+        scope.write_text("isin,asset_class,is_elss,formation_eligible\nX,equity,no,yes\n")
     elif change == "classification":
         scope.write_text(scope.read_text().replace("Y,debt,no", "Y,equity,no"))
     else:
@@ -195,5 +195,5 @@ def test_normalized_fund_scope_order_and_case_are_not_evidence_changes(tmp_path)
     data,output,_=setup(tmp_path)
     publish_final_review(data_dir=data,output_dir=output,as_of=T.isoformat(),selected_purposes=["A","B"])
     original=validate_final_review(data_dir=data,as_of=T.isoformat())
-    (data/"lps"/"funds_in_scope.csv").write_text("isin,asset_class,is_elss\nY,DEBT,NO\nX,EQUITY,NO\n")
+    (data/"lps"/"funds_in_scope.csv").write_text("isin,asset_class,is_elss,formation_eligible\nY,DEBT,NO,YES\nX,EQUITY,NO,YES\n")
     assert validate_final_review(data_dir=data,as_of=T.isoformat()) == original
