@@ -261,6 +261,7 @@ def _portions_for_holding(
     except KeyError as exc:
         raise KeyError(f"No fund classification for ISIN {holding.isin}") from exc
 
+    # Redemption restrictions belong to physical acquisition lots, not virtual Purpose slices.
     lots = fifo_holding_lots(
         list(transactions),
         PositionId(holding.investor, holding.folio, holding.isin),
@@ -593,10 +594,13 @@ def _allocate_values(
     budget_left = dict(purpose_capital)
     assigned: dict[tuple[str, str], Decimal] = defaultdict(lambda: ZERO)
     unplaced: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    # Locked units and funds selected anywhere in FINAL must be retained.
+    # Only unlocked, unselected holdings can supply redemptions.
     for portion in portions:
         if portion.locked or portion.isin in chosen:
             unplaced[portion.isin] += portion.value
 
+    # Reserve enough Purpose budget for other retained holdings that cannot fit elsewhere.
     def room(purpose: str, isin: str) -> Decimal:
         other_unplaced = sum(
             (amount for key, amount in unplaced.items() if key != isin),
@@ -639,6 +643,7 @@ def _allocate_values(
                     if place_up_to(isin, purpose, unplaced[isin]):
                         progressed = True
 
+    # First match retained capital to the nominal Composition allocations.
     for isin in isin_order():
         homes = sorted(
             (purpose for purpose in purposes if _positive(nominal_value.get((purpose, isin), ZERO))),
@@ -662,6 +667,8 @@ def _allocate_values(
             if not _positive(nominal_value.get((purpose, isin), ZERO))
         ]
 
+    # Place excess first in a Purpose whose FINAL includes this fund, then elsewhere.
+    # Avoid unnecessary redemptions even if realized weights differ from nominal ones.
     drain(local_purposes)
     drain(other_purposes)
 
@@ -669,6 +676,7 @@ def _allocate_values(
     if stranded:
         raise ValueError(f"Retained capital could not be placed: {stranded}")
 
+    # Allocate only the remaining capital across positive gaps in the nominal Composition.
     funded: dict[tuple[str, str], Decimal] = defaultdict(lambda: ZERO)
     for purpose in purposes:
         floors = {

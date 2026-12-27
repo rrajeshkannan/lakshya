@@ -18,6 +18,7 @@ def _future_value(
     if monthly_contribution == 0.0:
         return existing
 
+    # Monthly contributions accrue from the end of each month, not from time zero.
     if monthly_rate == 0.0:
         contributions = monthly_contribution * months
     else:
@@ -50,6 +51,7 @@ def required_annual_return(purpose: Purpose, *, allow_unfunded: bool = False) ->
         raise ValueError("monthly_contribution must be finite and non-negative")
 
     months = horizon_years * 12
+    # Existing capital and contributions may already cover the target without growth.
     if _future_value(purpose.capital, contribution, 0.0, months) >= target:
         return 0.0
 

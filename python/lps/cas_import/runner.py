@@ -41,6 +41,7 @@ def _load_casparser():
 def _replace_investor_transactions(
     existing: list[Transaction], investor: str, incoming: list[Transaction]
 ) -> list[Transaction]:
+    # A full-history CAS replaces this investor's ledger. Appending would double-count historical units.
     retained = [transaction for transaction in existing if transaction.investor != investor]
     return retained + incoming
 
@@ -103,6 +104,7 @@ def run(
 
     print("Reconciling scheme unit balances ...")
     ledger_investor = investor or str(data.investor_info.name).strip()
+    # Use the statement's closing units as independent evidence for both reconstructed ledgers.
     closing_balances = validate_scheme_unit_balances(data, investor=ledger_investor)
     print(f"Validated {len(closing_balances)} full-history scheme block(s).")
 

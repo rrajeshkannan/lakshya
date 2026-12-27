@@ -71,6 +71,7 @@ def _final_checkpoint_valid(purpose_name: str, mission_path: Path, *,
                             fingerprint_sha256: str, bootstrap_resamples: int,
                             bootstrap_seed: int) -> bool:
     try:
+        # Reuse a FINAL only when its MISSION evidence, settings and artifacts all agree.
         payload = json.loads(_checkpoint_path(purpose_name).read_text(encoding="utf-8"))
         return (
             isinstance(payload, dict)

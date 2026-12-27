@@ -33,6 +33,7 @@ def build_composition_nav(
 
     starts = [history["date"].min() for history in histories.values()]
     ends = [history["date"].max() for history in histories.values()]
+    # Restrict comparison to the shared observed period; do not extrapolate missing history.
     common_start = max(starts)
     common_end = min(ends)
 
@@ -63,6 +64,7 @@ def build_composition_nav(
             raise ValueError(
                 "Unable to construct a complete as-of composition trajectory."
             )
+        # Preserve the weighted absolute-NAV convention; do not rebase member histories.
         composition_nav = composition_nav + weight * nav
 
     return pd.DataFrame(

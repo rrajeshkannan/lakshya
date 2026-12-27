@@ -172,6 +172,7 @@ def build_purpose_surface(
             + ", ".join(incomplete)
         )
 
+    # A constant spoke cannot discriminate candidates and must not influence the compromise.
     varying_axes = [
         axis
         for axis in selected
@@ -188,6 +189,8 @@ def build_purpose_surface(
         observed_max = float(raw[axis].max())
         varying = axis in varying_axes
         if varying:
+            # Use population-relative coordinates for unlike metrics. Reverse downside
+            # axes so coordinate 1 always represents the preferred end of a spoke.
             relative = _average_tie_percentile(raw[axis])
             if direction == "down":
                 relative = 1.0 - relative
@@ -255,6 +258,7 @@ def score_compromises(
     result["worst_spoke"] = [axes[index] for index in worst_index]
     result["worst_spoke_distance"] = matrix[np.arange(len(matrix)), worst_index]
     result["winner"] = result["l2_rank"] == 1
+    # L2 determines the best compromise; L-infinity and identity resolve exact L2 ties.
     return result.sort_values(
         ["l2_distance", "linf_distance", "composition"],
         kind="mergesort",

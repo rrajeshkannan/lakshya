@@ -53,6 +53,7 @@ def run(as_of: date, *, attribution_path=None, review_path=None, review_holdings
         settlement_mapping_path=SETTLEMENT_MAPPING_PATH,
         observation_as_of=as_of,
     )
+    # Attribute observed purchases only after their order lineage has been reconciled.
     from lps.observed_attribution import reconcile_attribution
     attribution = reconcile_attribution(data_root=DATA_ROOT, as_of=as_of,
                                         allocation_path=attribution_path, review_path=review_path,

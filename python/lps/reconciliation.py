@@ -119,6 +119,8 @@ def _remaining(order):
 
 def _verify_claims(orders, by_evidence, boundary):
     """Check stored lineage; a redemption may be shared only in conserved parts."""
+    # Previously linked transactions must still exist in the current observed ledger.
+    # Stored settlement state alone is not evidence of physical execution.
     redeemed, purchased = defaultdict(Decimal), {}
     for order in orders:
         rs, ps = _redemptions(order), _purchases(order)
@@ -405,6 +407,8 @@ def reconcile(
             raise ValueError(f"All purchase tranches for {oid} must use one actual folio.")
         o.setdefault("purchase_evidence", []).append(_evidence(t))
         used_purchases[pid] = oid
+    # FULFILLED means the redemption is complete; SETTLED also needs verified
+    # reinvestment evidence and an explicit CLOSE from the operator.
     closed_now = 0
     for o in orders:
         if o["status"] == SETTLED:
