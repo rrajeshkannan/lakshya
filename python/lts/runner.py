@@ -350,32 +350,6 @@ def persist_lts_artifacts(
     return written
 
 
-def _print_runner_and_lock_audit() -> None:
-    """Print the runner and tax-lock inspection. This does not validate."""
-    print(
-        "\n".join([
-            "LTS runner topology",
-            "  Executable entry point: python -m lts.runner (python/lts/runner.py).",
-            "  python/lts has no __main__.py.",
-            "",
-            "STCG and ELSS tax-lock inspection",
-            "  The cascade is the only allocation path:",
-            "  - Equity STCG: a lot is locked when (as_of - acquired).days <= 365,",
-            "    including the 365th day. ELSS: a lot is locked while as_of is",
-            "    strictly before the third anniversary. The anniversary day itself",
-            "    is unlocked. Debt and other asset classes are not locked.",
-            "  - Locked units are split onto portions with locked=True.",
-            "  - Those portions are drafted as disposition=RETAIN. REDEEM drafts",
-            "    are built only from unlocked, non-chosen portions and carry locked=False.",
-            "  - The cascade rejects a locked slice that is not RETAIN.",
-            "  Calling the cascade without transactions marks the whole holding",
-            "  unlocked. This runner supplies transactions when the fund scope",
-            "  covers the book.",
-            "",
-        ])
-    )
-
-
 def _proposal_orders(lines) -> list[dict[str, object]]:
     reader = csv.DictReader(lines)
     required = (
@@ -502,7 +476,6 @@ def main() -> None:
         if result["status"] != "COMPLIANT":
             raise SystemExit(1)
         return
-    _print_runner_and_lock_audit()
     inferred_as_of = _infer_as_of(DEFAULT_PURPOSE_SUMMARIES_PATH)
     if args.as_of is not None and args.as_of != inferred_as_of:
         raise ValueError(

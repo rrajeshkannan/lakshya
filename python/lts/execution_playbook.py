@@ -226,7 +226,7 @@ def format_redemption_summary(rows: Sequence[ExecutionPlaybookRow]) -> str:
     """Summarize unit redemption orders, with one total per physical holding."""
     redemptions = list(rows)
     if not redemptions:
-        return "No unit-based redemption orders."
+        return "No unit-based redemption orders.\nRedemption orders: 0"
 
     holding_units: dict[tuple[str, str, str], Decimal] = defaultdict(lambda: Decimal("0"))
     holding_pct: dict[tuple[str, str, str], Decimal] = defaultdict(lambda: Decimal("0"))
@@ -235,22 +235,14 @@ def format_redemption_summary(rows: Sequence[ExecutionPlaybookRow]) -> str:
         holding_units[key] += row.units_to_redeem
         holding_pct[key] += row.pct_of_folio_holding
 
-    lines = ["Unit-based redemption orders ready for sign-off:"]
-    current_holding: tuple[str, str, str] | None = None
-    for index, row in enumerate(redemptions, start=1):
-        key = (row.source_investor, row.source_folio, row.source_isin)
-        if key != current_holding:
-            current_holding = key
-            lines.append(
-                f"HOLDING {row.source_investor} | {row.source_folio} | {row.source_isin} | "
-                f"{_format_units(holding_units[key])} units | "
-                f"{_format_percent(holding_pct[key])}% of the folio"
-            )
+    # The playbook is the sole order-level execution surface. Group its
+    # quantities by physical holding for the operator's terminal overview.
+    lines = ["Proposed redemptions (holding totals; orders in execution_playbook.csv):"]
+    for (investor, folio, isin), units in holding_units.items():
         lines.append(
-            f"  ORD-{index:03d} | {_format_units(row.units_to_redeem)} units | "
-            f"{_format_percent(row.pct_of_folio_holding)}% | "
-            f"-> {row.target_investor} {row.target_folio} {row.target_isin} "
-            f"{row.target_slice} {row.purpose}"
+            f"HOLDING {investor} | {folio} | {isin} | "
+            f"{_format_units(units)} units | "
+            f"{_format_percent(holding_pct[(investor, folio, isin)])}% of the folio"
         )
     lines.append(f"Redemption orders: {len(redemptions)}")
     return "\n".join(lines)
