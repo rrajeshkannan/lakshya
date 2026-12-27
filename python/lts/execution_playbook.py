@@ -192,13 +192,10 @@ def read_transition_slice_rows(path: Path) -> tuple[dict[str, str], ...]:
         return tuple(dict(row) for row in reader)
 
 
-def export_execution_playbook_csv(rows: Sequence[ExecutionPlaybookRow]) -> str:
-    """Return the playbook CSV text."""
-    output = StringIO(newline="")
-    writer = csv.writer(output, lineterminator="\n")
-    writer.writerow(PLAYBOOK_FIELDS)
-    for index, row in enumerate(rows, start=1):
-        writer.writerow([
+def execution_playbook_csv_rows(rows: Sequence[ExecutionPlaybookRow]) -> tuple[dict[str, str], ...]:
+    """Assign canonical order IDs and formats for both CSV and settlement."""
+    return tuple(
+        dict(zip(PLAYBOOK_FIELDS, (
             f"ORD-{index:03d}",
             row.source_investor,
             row.source_folio,
@@ -211,7 +208,17 @@ def export_execution_playbook_csv(rows: Sequence[ExecutionPlaybookRow]) -> str:
             row.target_slice,
             row.purpose,
             row.execution_instruction,
-        ])
+        ), strict=True))
+        for index, row in enumerate(rows, start=1)
+    )
+
+
+def export_execution_playbook_csv(rows: Sequence[ExecutionPlaybookRow]) -> str:
+    """Return the playbook CSV text."""
+    output = StringIO(newline="")
+    writer = csv.DictWriter(output, fieldnames=PLAYBOOK_FIELDS, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(execution_playbook_csv_rows(rows))
     return output.getvalue()
 
 
@@ -263,6 +270,7 @@ __all__ = [
     "ExecutionPlaybookRow",
     "build_execution_playbook",
     "export_execution_playbook_csv",
+    "execution_playbook_csv_rows",
     "format_redemption_summary",
     "playbook_slices_ready",
     "read_transition_slice_rows",

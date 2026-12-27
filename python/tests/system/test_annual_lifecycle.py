@@ -365,3 +365,90 @@ def test_stale_and_partial_formation_cannot_authorize_family_review(workspace):
     formation(root, "--resume-from", "mission", "--purposes", "Education")
     cli(root, "lfs.review_runner", "init", "--as-of", AS_OF, error="publication missing")
     assert not (root / "output" / "purpose_staging" / AS_OF).exists()
+
+
+def test_lts_reuses_one_executable_proposal(workspace, monkeypatch, capsys):
+    """One normal runner builds slices/playbook/orders once, then reuses them."""
+    from functools import partial
+    from lts import allocation_cascade, execution_playbook, purchase_constraints, runner
+
+    root = workspace
+    data = root / "data"
+    lps, lfs, lts = (data / name for name in ("lps", "lfs", "lts"))
+    cli(root, "lfs.review_runner", "init", "--as-of", AS_OF)
+    turn = root / "turn.csv"
+    turn.write_text(HEADER + "Education,8000,50,,\n")
+    cli(root, "lfs.review_runner", "turn", "--as-of", AS_OF, "--input", turn)
+    turn.write_text(HEADER + "Retirement,,,100,100\n")
+    cli(root, "lfs.review_runner", "turn", "--as-of", AS_OF, "--input", turn,
+        "--additional-capital", "2000", "--additional-monthly-sip", "100")
+    cli(root, "lfs.review_runner", "commit", "--as-of", AS_OF)
+
+    calls = defaultdict(int)
+
+    def count(name, function):
+        def counted(*args, **kwargs):
+            calls[name] += 1
+            return function(*args, **kwargs)
+        return counted
+
+    monkeypatch.setattr(allocation_cascade, "materialize_transition_slices",
+                        count("slices", allocation_cascade.materialize_transition_slices))
+    playbook = count("playbook", execution_playbook.build_execution_playbook)
+    monkeypatch.setattr(runner, "build_execution_playbook", playbook)
+    monkeypatch.setattr(purchase_constraints, "build_execution_playbook", playbook)
+    monkeypatch.setattr(execution_playbook, "build_execution_playbook", playbook)
+    monkeypatch.setattr(runner, "_orders_from_playbook_rows",
+                        count("orders", runner._orders_from_playbook_rows))
+
+    # Run the actual CLI body in-process against the synthetic annual book.
+    positions = lps / "positions.csv"
+    transactions = lps / "transactions.csv"
+    scope = lps / "funds_in_scope.csv"
+    summaries = lfs / "purpose_summaries.csv"
+    transition = lps / "transition_manifest.json"
+    monkeypatch.setattr(runner, "PROJECT_ROOT", root)
+    monkeypatch.setattr(runner, "DEFAULT_POSITIONS_PATH", positions)
+    monkeypatch.setattr(runner, "DEFAULT_PURPOSE_SUMMARIES_PATH", summaries)
+    monkeypatch.setattr(runner, "DEFAULT_TRANSITION_MANIFEST_PATH", transition)
+    monkeypatch.setattr(runner, "DEFAULT_PURCHASE_CONSTRAINTS_PATH", lps / "purchase_constraints.csv")
+    monkeypatch.setattr(runner, "run_lts_transition", partial(
+        runner.run_lts_transition, purposes_path=lfs / "purpose.csv",
+        positions_path=positions, transactions_path=transactions,
+        purpose_summaries_path=summaries, fund_scope_path=scope,
+    ))
+    monkeypatch.setattr(runner, "persist_lts_artifacts", partial(
+        runner.persist_lts_artifacts, lts_root=lts,
+        transactions_path=transactions, fund_scope_path=scope,
+    ))
+    monkeypatch.setattr(sys, "argv", ["lts.runner", "--as-of", AS_OF])
+    runner.main()
+    assert dict(calls) == {"slices": 1, "playbook": 1, "orders": 1}
+    orders = payload(transition)["orders"]
+    assert len(orders) >= 2
+    assert "Redemption orders: " + str(len(orders)) in capsys.readouterr().out
+    assert payload(lts / "manifest.json")["purchase_preflight"]["status"] == "CHECKED_AT_PLAN_DATE"
+
+    # Independent file-based recovery adapters still reproduce the publication.
+    regenerated = root / "regenerated_playbook.csv"
+    execution_playbook.write_execution_playbook(lts / "materialized_transition_slices.csv", regenerated)
+    assert regenerated.read_bytes() == (lts / "execution_playbook.csv").read_bytes()
+    regenerated_manifest = root / "regenerated_manifest.json"
+    runner.write_transition_manifest(lts_manifest_path=lts / "manifest.json",
+                                     playbook_path=regenerated, destination=regenerated_manifest)
+    assert regenerated_manifest.read_bytes() == transition.read_bytes()
+    from lts.tax_preflight import write_tax_preflight_report
+    regenerated_tax = root / "regenerated_tax.txt"
+    write_tax_preflight_report(slices_path=lts / "materialized_transition_slices.csv",
+                               transactions_path=transactions, fund_scope_path=scope,
+                               as_of=T, destination=regenerated_tax)
+    assert regenerated_tax.read_bytes() == (lts / "tax_preflight_report.txt").read_bytes()
+
+    # A conflicting outstanding proposal must stop before any artifact changes.
+    document = payload(transition)
+    document["orders"][0]["units_to_redeem"] = "0.001"
+    transition.write_text(json.dumps(document))
+    before = {p: p.read_bytes() for p in [*lts.iterdir(), transition]}
+    with pytest.raises(ValueError, match="reviewed and archived"):
+        runner.main()
+    assert {p: p.read_bytes() for p in before} == before

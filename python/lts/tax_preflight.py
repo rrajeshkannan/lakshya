@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, ROUND_HALF_EVEN
 from pathlib import Path
+from typing import Sequence
 
 from lps.funds_in_scope import load_fund_scope_rows
 from lps.positions import PositionId
@@ -131,7 +132,7 @@ def _load_classifications(fund_scope_path: Path) -> dict[str, FundClassification
 
 
 def investor_tax_from_slices(
-    slice_rows: list[dict[str, str]],
+    slice_rows: Sequence[dict[str, str]],
     *,
     transactions_path: Path,
     fund_scope_path: Path,

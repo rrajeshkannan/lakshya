@@ -124,10 +124,11 @@ class CascadeReviewRow:
 
 @dataclass(frozen=True)
 class AllocationCascade:
-    """Slice matrix plus the weight-adjustment review."""
+    """Exact economic slices, validated executable slices, and weight review."""
 
     slices: tuple[TransitionSlice, ...]
     review: tuple[CascadeReviewRow, ...]
+    materialized_slices: tuple[TransitionSlice, ...]
     additional_investments: tuple[AdditionalInvestment, ...] = ()
 
 
@@ -1174,7 +1175,8 @@ def build_allocation_cascade(
         if not portion.locked:
             redeemable[portion.holding_key] += portion.units
     redeemed: dict[tuple[str, str, str], Decimal] = defaultdict(lambda: ZERO)
-    for item in _display_slices(slices):
+    materialized_slices = tuple(materialize_transition_slices(slices))
+    for item in materialized_slices:
         if item.disposition is TransitionDisposition.REDEEM:
             key = (item.current_investor, item.current_folio, item.current_isin)
             redeemed[key] += item.units
@@ -1182,7 +1184,10 @@ def build_allocation_cascade(
         if units > redeemable[key]:
             raise ValueError(f"Materialized redemptions exceed unlocked lots: {key}")
     investments = build_additional_investments(additional_funding, additional_capital, slices, folio_directory)
-    return AllocationCascade(slices=slices, review=review, additional_investments=investments)
+    return AllocationCascade(
+        slices=slices, review=review, materialized_slices=materialized_slices,
+        additional_investments=investments,
+    )
 
 
 def _format_decimal(value: Decimal | None) -> str:
@@ -1191,7 +1196,7 @@ def _format_decimal(value: Decimal | None) -> str:
     return format(value.normalize(), "f")
 
 
-def _display_slices(slices: Sequence[TransitionSlice]) -> list[TransitionSlice]:
+def materialize_transition_slices(slices: Sequence[TransitionSlice]) -> list[TransitionSlice]:
     """Materialize units without transferring rounding residuals across locks.
 
     Round the locked total upwards, then apportion each group's budget using
@@ -1247,30 +1252,30 @@ def _display_slices(slices: Sequence[TransitionSlice]) -> list[TransitionSlice]:
     return displayed
 
 
-def export_transition_slices_csv(
+TRANSITION_SLICE_FIELDS = (
+    "current_investor",
+    "current_folio",
+    "current_isin",
+    "target_investor",
+    "target_folio",
+    "target_isin",
+    "target_slice",
+    "purpose",
+    "disposition",
+    "locked",
+    "percentage",
+    "units",
+    "nav",
+    "market_value",
+)
+
+
+def materialized_transition_rows(
     slices: Sequence[TransitionSlice],
-) -> str:
-    """Return the 14-column transition slice CSV."""
-    output = StringIO(newline="")
-    writer = csv.writer(output, lineterminator="\n")
-    writer.writerow([
-        "current_investor",
-        "current_folio",
-        "current_isin",
-        "target_investor",
-        "target_folio",
-        "target_isin",
-        "target_slice",
-        "purpose",
-        "disposition",
-        "locked",
-        "percentage",
-        "units",
-        "nav",
-        "market_value",
-    ])
-    for item in _display_slices(slices):
-        writer.writerow([
+) -> tuple[dict[str, str], ...]:
+    """Represent already-materialized slices in the canonical CSV schema."""
+    return tuple(
+        dict(zip(TRANSITION_SLICE_FIELDS, (
             item.current_investor,
             item.current_folio,
             item.current_isin,
@@ -1285,8 +1290,23 @@ def export_transition_slices_csv(
             _format_decimal(item.units),
             _format_decimal(item.nav),
             _format_decimal(item.market_value),
-        ])
+        ), strict=True))
+        for item in slices
+    )
+
+
+def export_materialized_transition_rows(rows: Sequence[dict[str, str]]) -> str:
+    """Serialize the validated executable slices without rounding again."""
+    output = StringIO(newline="")
+    writer = csv.DictWriter(output, fieldnames=TRANSITION_SLICE_FIELDS, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
     return output.getvalue()
+
+
+def export_transition_slices_csv(slices: Sequence[TransitionSlice]) -> str:
+    """Materialize exact slices and return the 14-column CSV."""
+    return export_materialized_transition_rows(materialized_transition_rows(materialize_transition_slices(slices)))
 
 
 def _display_review(rows: Sequence[CascadeReviewRow]) -> list[CascadeReviewRow]:
@@ -1412,5 +1432,8 @@ __all__ = [
     "build_folio_directory",
     "export_cascade_review_csv",
     "export_transition_slices_csv",
+    "materialize_transition_slices",
+    "materialized_transition_rows",
+    "export_materialized_transition_rows",
     "redemption_lock_reason",
 ]
