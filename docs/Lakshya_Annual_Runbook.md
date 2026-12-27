@@ -339,6 +339,12 @@ Review these files before approving the proposal:
 | `execution_playbook.csv` | Planned redemption and reinvestment, with an order ID for each line. |
 | `additional_investment_plan.csv` (if extra capital) | How to invest new lump-sum money. |
 | `monthly_sip_plan.csv` (if monthly budget) | Complete revised monthly SIP plan, not extra SIP alone. Compare with existing mandates. |
+
+The playbook, additional investment plan and monthly SIP plan include an `as_of` column.
+This is the plan's observation date, not the actual execution date.
+They also show scheme names from local NAV evidence next to their ISINs.
+A blank name means the descriptive metadata is unavailable; verify the ISIN before execution.
+ISIN remains the authoritative identity. No additional input or network request is required.
 | `tax_preflight_report.txt` | Estimated tax impact for planning and reserving funds; not actual tax assessed or paid. |
 | `manifest.json` | Totals, source/artifact hashes and purchase-rule checks. |
 

@@ -707,6 +707,11 @@ Clear completed `output/` contents **only before the first CAS import of each fr
 The clearance includes hidden files.
 Never clear it between applications, review turns or retries.
 A private copy of completed working evidence is optional.
+At LTS publication, the execution CSVs add the observation date and locally
+persisted scheme names beside the canonical ISINs.
+This human-facing projection does not alter orders, funding, or settlement identity.
+Missing names remain blank; artifact hashes bind the actual published CSV bytes.
+
 Annual runners summarize what completed, outstanding attention, files to inspect and the next action.
 The common CLI wrapper appends each summary to `output/annual_run.log`.
 It retains chronological outcomes, including failures and review turns, only for the current annual exercise.
