@@ -15,14 +15,14 @@ import pandas as pd
 
 from core.models import Fund
 from lfs.layout import composition_candidates_path, global_survivors_path, runtime_dir
-from lps.funds_in_scope import load_fund_scope_rows
+from lps.funds_in_scope import formation_eligible_funds, load_fund_scope_rows
 from .pipeline_inputs import load_fund_histories
 
 
 def load_analytical_scope(path: Path) -> tuple[list[dict[str, str]], list[Fund]]:
-    """Derive the admitted identities and their classifications from one read."""
+    """Read the complete scope once; load histories only for admitted identities."""
     rows = load_fund_scope_rows(path)
-    return rows, [Fund(name=row["isin"], isin=row["isin"]) for row in rows]
+    return rows, formation_eligible_funds(rows)
 
 
 def analytical_inputs(histories, *, as_of: str, scope_rows: list[dict[str, str]]) -> dict:
@@ -34,17 +34,19 @@ def analytical_inputs(histories, *, as_of: str, scope_rows: list[dict[str, str]]
                                                  date_format="%Y-%m-%dT%H:%M:%S.%f",
                                                  float_format="%.17g")
         nav[isin] = sha256(material.encode("utf-8")).hexdigest()
-    if {row["isin"] for row in scope_rows} != set(nav):
-        raise ValueError("Fund scope and analytical NAV coverage differ.")
+    if {fund.isin for fund in formation_eligible_funds(scope_rows)} != set(nav):
+        raise ValueError("Formation-eligible fund scope and analytical NAV coverage differ.")
+    # Bind every classification and eligibility decision, even for excluded funds.
+    # Only eligible funds contribute historical NAV evidence.
     scope_material = json.dumps(sorted(scope_rows, key=lambda row: row["isin"]),
                                 sort_keys=True, separators=(",", ":"))
-    return {"contract_version": 2, "as_of": as_of, "nav_sha256_by_isin": nav,
+    return {"contract_version": 3, "as_of": as_of, "nav_sha256_by_isin": nav,
             "fund_scope_sha256": sha256(scope_material.encode()).hexdigest()}
 
 
 def validate_analytical_inputs(expected, *, as_of: str, scope_path: Path, nav_dir: Path) -> None:
     """Revalidate all admitted NAVs through T and the normalized Fund scope."""
-    if not isinstance(expected, dict) or expected.get("contract_version") != 2:
+    if not isinstance(expected, dict) or expected.get("contract_version") != 3:
         raise ValueError("Missing complete analytical input provenance; rerun Formation.")
     try:
         rows, funds = load_analytical_scope(scope_path)
