@@ -2,41 +2,32 @@
 
 **LPS observes. LFS forms. LTS transitions.**
 
-Use this guide once or twice a year. Run one step at a time, entering commands individually.
-Stop if a command fails or a check does not pass.
-Lakshya prepares a plan; it does not place trades.
-The family approves decisions, and authorized account holders execute them.
-At completion, each annual runner answers four questions in Terminal:
-**Accomplished** (what completed), **Attention** (what needs review),
-**Inspect** (which files to open), and **Next** (what to do next).
-A completed operation may still need human action before the next stage.
-The same four-section summaries are appended, in chronological order, to
-`output/annual_run.log`, including failed commands and every completed review turn.
-Reopen this file to recover guidance after closing or clearing Terminal.
-It records the runner and local time with its UTC offset; it is not a financial hand-off.
-It does not capture verbose computation, raw command arguments or passwords.
-An abrupt process or machine termination may prevent a final entry.
-If the journal cannot be written, Terminal warns; inspect actual persisted state before retrying.
-Expected input and state errors stop the command and save diagnostic details in
-`output/.runtime/<runner>_error.log`.
-Read the error and follow the recovery guidance before retrying.
+Follow Steps 1–8 in order. Run commands individually. Stop if a check fails.
+Lakshya proposes transactions; the family approves and executes them outside the software.
+Each runner prints **Accomplished**, **Attention**, **Inspect** and **Next**.
+Read all four before proceeding; a completed command may still require action.
+The same guidance is recorded in `output/annual_run.log`, including failures and review turns.
+For diagnostic details, see `output/.runtime/<runner>_error.log`.
+The journal omits passwords and raw command arguments; it is not financial evidence.
+If the journal is unavailable or termination abrupt, inspect persisted state before retrying.
 
 CAS means Consolidated Account Statement, NAV means net asset value, and ISIN identifies a fund scheme.
 
-## 1. Prepare
+## 1. Prepare environment and data
+
+### 1.1 Environment (once per annual exercise)
 
 Open Terminal in the Lakshya repository (containing `pyproject.toml`, `data/` and `python/`).
-Use Bash or zsh on macOS/Linux. Run Lakshya in only one session.
-Resuming an unfinished run? See [Recover from an interruption](#recover-from-an-interruption).
+Use Bash or zsh on macOS/Linux, in only one session.
+Resuming? See [Recover from an interruption](#recover-from-an-interruption) instead of cleaning files.
 
-**First-time setup only:** install Python 3.14 or later, then create an environment outside the repository:
+First-time setup only: install Python 3.14 or later and create an environment outside the repository.
 
 ```bash
 python3.14 -m venv "$HOME/.lakshya-venv"
 ```
 
-**Every annual run:** use the approved code revision.
-Activate the environment, install Lakshya and run the tests. Do not upgrade mid-run.
+Every annual exercise, use the approved code revision. Do not upgrade mid-run.
 
 ```bash
 source "$HOME/.lakshya-venv/bin/activate"
@@ -49,25 +40,97 @@ python -m pytest -q
 
 Stop if tests fail or changes are unexplained.
 
-Choose one observation date for the family's review.
-Replace `YYYY-MM-DD` with that date (for example, `2026-12-26`):
+### 1.2 Data setup — what to prepare, edit and preserve
+
+| Location | Purpose |
+|---|---|
+| `input/` | Externally supplied raw evidence. Keep original CAS PDFs private; Git ignores this folder. |
+| `data/` | Durable facts, accepted decisions, enduring configuration and reviewed outcomes. Preserve across years. |
+| `output/` | Current exercise's working inputs, generated reviews, calculations, checkpoints and logs. |
+
+Back up the complete `data/` folder privately, including Git-ignored `data/lps/attribution_acceptances/`.
+Save previous CAS PDFs, plans, order evidence and any unfinished `output/` separately.
+Record the old code revision and observation date. Keep backup and active folders distinct.
+
+Use this checklist before running CAS import:
+
+| File | Operator action before import |
+|---|---|
+| `input/Amma_CAS.pdf`, `input/Appanna_CAS.pdf` | Obtain accessible full-history statements including zero-balance folios from the authoritative provider (currently MyCAMS); know the passwords. |
+| `data/lfs/purpose.csv` | Ensure every existing and intended Purpose is declared. See [Purpose and funding setup](#purpose-and-funding-setup). Do not delete a Purpose that still has attributed units or SIP commitments. |
+| `data/lps/funds_in_scope.csv` | Review existing classifications and eligibility. Complete coverage after observing the actual book (Step 3). |
+| `data/lps/purchase_constraints.csv` | Preserve existing verified rules; update before Step 6 as appropriate. |
+| `data/lps/settlement_mapping.csv` | Preserve existing rows, if any. Add verified order linkages only when reconciling actual executions (Step 2). |
+| `data/lps/transactions.csv`, `data/lps/positions.csv` | **Leave unchanged.** LPS alone publishes these books. |
+| `data/lps/transition_manifest.json` | **Leave unchanged.** Generated by LTS, updated by LPS. Resolve or retire prior orders in Step 2. |
+| `data/lts/`, `data/lfs/` generated results, `data/nav/` | Preserve unchanged as prior evidence. Never edit a generated durable result. |
+
+For a first import, let runners create missing generated books; do not invent opening Transactions.
+For a returning family, preserve previously accepted Position attribution, even if it predates the last LTS proposal.
+
+#### Purpose and funding setup
+
+Edit `data/lfs/purpose.csv` now for intended Purpose names; finalize its targets and monthly commitments before Formation.
+Use the header:
+
+```csv
+name,due,desired,monthly_plan
+```
+
+Use ISO dates (YYYY-MM-DD), the desired future amount and monthly commitment in rupees.
+Enter `0` for no monthly funding in a finite-target Purpose; do not leave it blank.
+Open-ended Purposes may leave due and desired blank. An active Purpose may have no holdings.
+A positive dated target needs capital or planned monthly funding.
+Formation supports analytical horizons of at least three years.
+
+If a finite Purpose is fulfilled but still has capital or monthly SIP, keep it declared.
+Set `desired` to `0` once the family confirms no remaining target.
+Use `NA` for `due` if its deadline no longer applies; preserve its previous intent privately.
+Either revise monthly commitments now or release/reallocate through Purpose Staging in Step 4.
+Address residual capital in staging; remove the Purpose only after the checks in Step 8.
+
+### 1.3 Previous plan and recent investments
+
+Before import, retrieve the last reviewed plan from the private archive or its Git revision.
+To locate the historical revision without changing the working tree:
+
+```bash
+git log --oneline -- data/lts/materialized_transition_slices.csv
+git show REVISION:data/lts/materialized_transition_slices.csv
+```
+
+Replace `REVISION` with the old review's commit hash.
+Start with these files (some may not exist in older releases):
+
+| Previous file under `data/lts/` | Read for |
+|---|---|
+| `materialized_transition_slices.csv` | Recommended source/target Investor, Folio, ISIN, Slice, Purpose, units and disposition. |
+| `execution_playbook.csv` | Redemption and corresponding reinvestment orders. |
+| `additional_investment_plan.csv` | Planned new lump-sum money, if generated. |
+| `monthly_sip_plan.csv` | Planned recurring investment, if generated. |
+| `manifest.json` | Proposal provenance and approval digest, if supported by that release. |
+
+Treat the plan as reference, not actual holdings. A proposal is not accepted attribution or execution.
+For new folios, retain the actual folio/ISIN, investor, intended Purpose and purchase records.
+For additions to existing folios, retain the intended Purpose of the new units.
+No new settlement rows are needed for independent investments or SIPs without a redemption order.
+Do not replay an old `--accept-retained` command against new evidence.
+Older releases may lack current acceptance receipts or manifest contracts. Establish the present book in Step 2.
+
+### 1.4 Observation date and workspace
+
+Use a common observation date covered by both full-history CAS files. Do not use a statement ending after it; the date option does not truncate CAS or reconstruct historical attribution.
+
+Replace `YYYY-MM-DD` with that date:
 
 ```bash
 AS_OF=YYYY-MM-DD
 ```
 
-Keep this date through Steps 2–6.
-If you reopen Terminal, reactivate the environment and set the date again.
+Keep this date through Steps 2–6. If you reopen Terminal, reactivate the environment and set the date again.
 
-Before starting:
-
-- Back up all of `data/` privately, including Git-ignored `data/lps/attribution_acceptances/`. Preserve previous plans, tax estimates, order records and original CAS PDFs. Record the code revision and review date.
-- Check `data/lps/transition_manifest.json` and `data/lps/settlement_mapping.csv`, if present. Reconcile previous orders with new CAS evidence in Step 2. Leave both files intact until reconciliation is complete. Never mark an order complete just to allow a new plan.
-- Obtain full-history CAS PDFs for both investors from the authoritative provider (currently MyCAMS). Cover the earliest investment through the observation date; include zero-balance folios. Keep originals privately. Save unchanged copies as `input/Amma_CAS.pdf` and `input/Appanna_CAS.pdf`.
-
-**Clean `output/` now, once only**, before the first CAS import.
-Save unfinished work first; copying completed outputs is optional.
-Run `pwd` to confirm you are in the Lakshya repository before cleaning.
+Clean `output/` **once**, before the first CAS import of a fresh exercise.
+Save unfinished work first. Run `pwd` and confirm the repository root.
 
 ```bash
 rm -rf output
@@ -75,59 +138,222 @@ mkdir -p output
 touch output/.gitkeep
 ```
 
-Never delete `data/`.
-Do not clear `output/` between steps, review turns, settlement runs or same-input retries.
+Never delete `data/`. Do not clear `output/` between runners, review turns, settlement observations or retries.
 
-## 2. LPS — Establish what we own
+## 2. LPS — Establish actual holdings and accepted attribution
 
-Import each investor's CAS. Enter the PDF password when prompted.
-Terminal does not display the password as you type it.
-Wait for `PASS` before importing the next statement.
-PASS confirms factual import, not accepted Purpose attribution or NAV valuation.
-Non-zero opening units or a closing balance mismatch block import before factual replacement.
-Check the source statement and obtain a corrected full-history CAS if necessary.
-Resolve the discrepancy before retrying; never invent missing Transactions.
+Use this sequence for every fresh annual observation, including a return after partial or no execution of the previous plan.
+Do not prepare a new plan until both investors' facts, attribution and prior orders are resolved.
+
+### 2.1 Import CAS (one investor at a time)
+
+Run the first command. Enter the PDF password when prompted; input is hidden.
+Wait for `PASS` before running the second.
 
 ```bash
-python -m lps.cas_import.runner input/Amma_CAS.pdf --investor Amma --as-of "$AS_OF"
-python -m lps.cas_import.runner input/Appanna_CAS.pdf --investor Appanna --as-of "$AS_OF"
+python -m lps.cas_import.runner input/Amma_CAS.pdf --investor Amma --as-of "$AS_OF" --review-output output/amma_cas_review.csv
+python -m lps.cas_import.runner input/Appanna_CAS.pdf --investor Appanna --as-of "$AS_OF" --review-output output/appanna_cas_review.csv
 ```
 
-Then value the holdings at the observation date and reconcile previous execution evidence:
+| Import outcome | Next action |
+|---|---|
+| `PASS` | Factual import succeeded. Continue to the next investor, then Step 2.2. New unassigned holdings are resolved there. |
+| Changed shared holding; review template generated | Edit the generated CSV using the rules below, then retry this investor. |
+| Non-zero opening balance, closing-balance mismatch, omitted/revised prior evidence or other error | Stop. Check source statements and obtain corrected full history. Never invent missing Transactions. See [Recover from an interruption](#recover-from-an-interruption). |
+
+The CAS runner preserves the prior Purpose of unchanged holdings and single-Slice holdings.
+For changed shared holdings, the importer prints the **required observed total units** and generates a review; neither factual book is replaced.
+Edit only the generated review CSV, never `positions.csv`. Allocate the holding's **entire observed units**.
+
+```csv
+investor,folio,isin,slice,units,purpose,observation_sha256
+```
+
+| Column | Edit? |
+|---|---|
+| `investor,folio,isin` | No. Copy the observed holding identity unchanged to every Slice row. |
+| `slice` | Only to establish the intended unique canonical `slice-N` identities. |
+| `units` | Allocate positive actual units across Slices; use the exact observed total, not rupee amounts or old planned units. |
+| `purpose` | Enter the intended declared Purpose; each holding's Purpose and Slice identities must be unique. |
+| `observation_sha256` | No. Preserve the generated evidence token on every row. |
+
+Example: an existing shared holding of 1,000 units receives an additional 100 units.
+The CAS requires 1,100 units. Keep 600 Education units and assign 500 to Retirement if that is the intended allocation.
+Do not invent units or apply an unexecuted redemption.
+
+For a CAS-import review, match the required total printed by the importer.
+For Amma, retry:
+
+```bash
+python -m lps.cas_import.runner input/Amma_CAS.pdf --investor Amma --as-of "$AS_OF" --attribution output/amma_cas_review.csv
+```
+
+For Appanna, retry:
+
+```bash
+python -m lps.cas_import.runner input/Appanna_CAS.pdf --investor Appanna --as-of "$AS_OF" --attribution output/appanna_cas_review.csv
+```
+
+Use only the affected investor's review. If source evidence changes, generate a fresh template with a new filename.
+Continue only after both CAS imports report `PASS`.
+PASS means factual import, not accepted Purpose attribution or completed NAV valuation.
+
+### 2.2 Observe and identify outstanding work
+
+Run the observation with a review-output filename:
+
+```bash
+python -m lps.runner --as-of "$AS_OF" --review-output output/observed_review.csv
+```
+
+The runner fetches NAVs for active held funds, values the book, checks prior orders and identifies unresolved attribution.
+It creates the review file only when there is attribution to review.
+
+| Holding situation | LPS action | Operator action |
+|---|---|---|
+| Unchanged or existing single-Slice holding with additional units | Preserve accepted Purpose | Check whether it is still the intended Purpose. |
+| New unassigned folio | Create actual units without guessing Purpose | Assign Purpose in the generated review. |
+| Changed shared holding | Already handled at CAS import | Confirm accepted allocation. |
+| New holding fully explained by verified purchase lineage for one Purpose/Slice | Accept attribution automatically | Check the accepted outcome. |
+| Existing allocation differs from current intention or an unaccepted old LTS recommendation | Preserve existing allocation unless explicitly reviewed | Request an explicit holding review below. |
+
+Read Terminal `Attention` and `Inspect`. Follow Steps 2.3–2.6 in order; skip conditional actions that do not apply.
+An incompatible historical manifest may prevent the observation from completing.
+Preserve it and seek review; only archive an incompatible active plan after its actual executions, if any, are understood.
+Never alter its schema, hashes or status to force acceptance.
+
+<a id="reconcile-actuals"></a>
+
+### 2.3 Reconcile actuals
+
+Use this loop in Step 7 as well. Choose the applicable path after Step 2.2:
+
+- No active previous plan: skip to Step 2.4.
+- Prior orders exist but no redemptions occurred: leave the mapping unchanged, resolve attribution in Step 2.4, then retire the old plan in Step 2.5 if abandoning it.
+- Actual redemption-linked execution occurred: reconcile as below. Leave unexplained orders open.
+The **transition manifest** is a runner-owned order record.
+LTS creates the order ID, source, planned redemption units, target and Purpose.
+LPS adds verified redemption/purchase evidence, progress, recorded amounts and status.
+Never edit the manifest directly.
+
+The **settlement mapping** is the operator's linkage of actual CAS transactions to those orders.
+Only include redemption-linked execution; independent investments and SIPs use attribution review.
+Preserve prior mapping rows during reconciliation. Do not repeat an actual transaction.
+
+Edit `data/lps/settlement_mapping.csv` only for actual order execution. Keep the header; these rows are fictitious:
+
+```csv
+order_id,actual_folio,actual_units,actual_amount,settled_date,leg
+EXAMPLE,FOLIO1,40,20000,2026-10-05,REDEEM
+EXAMPLE,FOLIO2,90,19800,2026-10-06,PURCHASE
+```
+
+Use the actual order ID and CAS folio, units, amount and transaction date. Enter units and amounts positively. A redemption amount may be blank only if CAS does not record it.
+Use REDEEM when automatic redemption linkage is ambiguous.
+Use PURCHASE for reinvestment after a verified redemption. Multiple rows per leg are allowed; LPS validates each against CAS.
+
+With current CAS imports completed, run:
+
+```bash
+python -m lps.runner --as-of "$AS_OF" --review-output output/settlement_review.csv
+```
+
+Use a fresh filename on another review-generation run.
+Inspect Terminal progress and `data/lps/transition_manifest.json`.
+
+| Status | Meaning / action |
+|---|---|
+| `PENDING` | No redemption observed. Wait for actual evidence or retire the unexecuted order. |
+| `PARTIAL` | Some units redeemed. Reconcile further executions or explicitly review any abandoned remainder. |
+| `FULFILLED` | All planned units redeemed. Verify purchases and review differences. |
+| `SETTLED` | Verified purchases and explicitly accepted closure. Preserve evidence. |
+
+Recorded redemption less purchase amount is not automatically tax, charges or net cash.
+Review differences and preserve them. Do not change actual amounts to eliminate warnings.
+
+Only after all planned redemption units and purchase evidence are verified, append a closure row for the actual order ID:
+
+```csv
+EXAMPLE,,,,,CLOSE
+```
+
+Rerun LPS with the same observation date, check `SETTLED`, and resolve attribution through Step 2.4.
+If more executions are expected, leave orders open and repeat when fresh CAS evidence is available.
+
+<a id="resolve-attribution"></a>
+
+### 2.4 Resolve attribution
+
+If `Attention` reports no unresolved attribution and existing allocations match your intent, skip to Step 2.5.
+Otherwise use the review CSV rules in Step 2.1. If settlement or attribution changed after a review was generated, generate a fresh review with a new filename.
+
+If existing valid attribution must change, include that holding explicitly:
+the runner does not infer a difference from an old LTS recommendation.
+Use actual identifiers, repeat `--review-holding` for each affected holding, and choose a fresh review filename:
+
+```bash
+python -m lps.runner --as-of "$AS_OF" --review-output output/observed_review_2.csv --review-holding 'INVESTOR|FOLIO|ISIN'
+```
+
+Edit the generated observation review. Set `REVIEW` to the exact file you edited (example below), then accept:
+
+```bash
+REVIEW=output/observed_review.csv
+python -m lps.runner --as-of "$AS_OF" --attribution "$REVIEW"
+```
+
+LPS rejects stale evidence tokens, invalid units, unknown Purposes and allocations that do not conserve units.
+LPS writes `positions.csv` and private before/after acceptance receipts under `data/lps/attribution_acceptances/observed/`.
+Use a fresh filename for further review; do not overwrite or reuse stale evidence.
+
+Inspect the returned outcome. If further attribution is required, generate a fresh review (new filename), edit and accept again.
+For a changed CAS, repeat the relevant import with fresh review evidence.
+Correct human Purpose decisions explicitly; software cannot infer a family's intention.
+
+### 2.5 Retire an old plan before a fresh Formation
+
+Skip if there is no active previous plan, or when continuing execution of the same plan in Step 7.
+For a fresh Formation, once no further orders from the previous plan will be executed:
+1. Confirm actual executions, if any, are reconciled and their attribution is resolved. Verify against source evidence.
+2. Record the plan date, retired order IDs, why they were abandoned, and any outstanding actions in the private archive. Retirement is not settlement.
+3. Privately archive the old plan, manifest and mapping. Move `data/lps/transition_manifest.json` out of the active folder, if present.
+4. Reset `data/lps/settlement_mapping.csv` to its header only, after preserving the old mapping:
+
+```csv
+order_id,actual_folio,actual_units,actual_amount,settled_date,leg
+```
+
+5. Complete Step 2.6 to verify the current book before Formation.
+
+If the old plan had no redemptions, no PURCHASE or CLOSE rows should be invented.
+Use the ordinary attribution review for any independent purchases.
+Do not retire ambiguous executions merely to get past a guard. Seek help if the historical contract cannot validate actuals.
+Never reset the manifest or mapping during same-plan retries or ongoing reconciliation.
+
+### 2.6 Exit checks — ready for Formation?
+
+Inspect `data/lps/transactions.csv` and `data/lps/positions.csv` (read-only).
+
+- Both statements passed validation; observed folios and total units agree with the CAS.
+- LPS valuation date is `AS_OF`; market value is units × last observed NAV on or before that date.
+- Every active holding has accepted Purpose attribution; review new purchases and previously unaccepted recommendations.
+- Prior orders are reconciled and the old plan is retired when preparing a fresh Formation; no unexplained evidence remains.
+Run the plain observation once after completing any acceptance or retirement, to confirm the final outcome:
 
 ```bash
 python -m lps.runner --as-of "$AS_OF"
 ```
 
-Check `data/lps/transactions.csv` and `data/lps/positions.csv`:
+Proceed to Step 3 only when no unresolved attribution or open prior orders remain.
+If new evidence changes the observation date, complete Step 2 at that date for both investors.
 
-- Both statements passed validation; units and folios agree with the statements.
-- The printed valuation date matches `AS_OF`. Active and historical zero-unit holdings are counted separately. Market value is units × the last observed NAV on or before that date.
-- Every active holding has an accepted Purpose allocation. Resolve `Attribution review` and evidence-linkage issues.
-- If a prior transition exists, its plan date and the current reconciliation observation date are reported separately. Review `Unresolved` messages. Recorded amount differences or unavailable redemption amounts can remain visible after order closure. Preserve the family's review of these discrepancies instead of changing the evidence.
+## 3. LFS — Finalize data setup and form the investment plan
 
-If a shared holding changed or an allocation is missing, use [Resolve attribution](#resolve-attribution).
-Never edit Transactions or Positions directly.
-A CAS ending after the observation date is not suitable for historical replay.
-The date option does not truncate the statement.
+Verify `purpose.csv` against the accepted book using Step 1's setup rules.
 
-If earlier orders remain open, pause here and [reconcile actuals](#reconcile-actuals).
-Resume Step 3 only after resolving or explicitly retiring prior orders.
-If reconciliation uses a new date, complete Step 2 at that date for both investors.
+### Fund scope setup
 
-## 3. LFS — Form the investment plan
-
-Check these two human inputs before running Formation:
-
-| File | What to check |
-|---|---|
-| `data/lps/funds_in_scope.csv` | Include every active held fund and any additional family-approved candidate. Columns: `isin,asset_class,is_elss,formation_eligible`. Asset class is `equity` or `debt`; both flags are `yes` or `no`. The family's new-entry history policy (8 years) is a human admission decision, not an automatic filter. |
-| `data/lfs/purpose.csv` | Columns: `name,due,desired,monthly_plan`. Use ISO dates (YYYY-MM-DD), target amount and monthly amount in rupees. Use `0` for no monthly funding in a finite-target Purpose (do not leave the monthly field blank). Open-ended Purposes may leave due/desired blank. A new Purpose may have no holdings; a positive dated target needs capital or planned monthly funding. Formation supports analytical horizons of at least 3 years. |
-
-Mark a fund `formation_eligible=no` to omit it from Formation calculations.
-Keep its row while any investor holds active units, including restricted lots.
-For an existing three-column file, add the new column and decide `yes` or `no` for every row.
-There is no implicit eligibility default.
+Edit `data/lps/funds_in_scope.csv` to include **every active held ISIN**, plus approved candidate funds.
 
 ```csv
 isin,asset_class,is_elss,formation_eligible
@@ -135,21 +361,39 @@ EXAMPLE_EQUITY,equity,no,yes
 EXAMPLE_DEBT,debt,no,no
 ```
 
-LFS checks complete active-holding coverage before loading analytical histories.
-Resolve reported missing ISINs before retrying; do not delete factual holdings.
-LPS still values excluded holdings and includes their capital in Purpose balances.
-LTS rechecks completeness and uses all classifications, not the eligibility flag.
-Existing excluded funds cannot appear in FINAL; LTS plans redemption of unlocked units under its usual rules.
-Restricted units stay retained. An eligibility change is not an execution instruction.
+Asset class is `equity` or `debt`; both flags are `yes` or `no`.
+The family's new-entry history policy (8 years) is a human admission decision, not an automatic filter.
+For an old three-column file, add `formation_eligible` and choose each value explicitly; no default.
+Use `no` to omit a fund from Formation calculations, but retain its row while any active units remain.
+LPS values excluded holdings, and LTS uses their classification and normal lot restrictions.
+Existing excluded funds cannot appear in FINAL; unlocked units may be proposed for redemption.
+An eligibility decision is not an execution instruction.
+Resolve missing classifications; do not delete factual holdings.
 
-If a finite Purpose is fulfilled but still has capital or monthly SIP, keep it declared.
-Set `desired` to `0` before Formation once the family confirms no remaining target.
-Use `NA` for `due` if its deadline no longer applies; preserve its previous intent privately.
-Either revise its monthly commitment before Formation or release it through the SIP pool in Step 4.
-Address residual capital through Purpose Staging.
-Remove the Purpose only after the closure checks in Step 8.
+### NAV coverage for additional funds
 
-If the scope includes unheld Formation-eligible funds, ensure their NAV histories are available and current using [NAV coverage for additional funds](#nav-coverage-for-additional-funds). LPS valuation fetches NAV history for active holdings only.
+If any Formation-eligible fund is not currently held, refresh NAV coverage before Formation.
+Run the existing LPS helper from the repository root with the same date:
+
+```bash
+python - "$AS_OF" <<'PY'
+import sys
+from datetime import date
+from pathlib import Path
+from lps.funds_in_scope import load_funds_in_scope
+from lps.nav_engine import ensure_nav_coverage
+
+ensure_nav_coverage(
+    as_of=date.fromisoformat(sys.argv[1]),
+    isins=[fund.isin for fund in load_funds_in_scope()],
+    data_root=Path("data"),
+)
+PY
+```
+
+This fetches missing NAV coverage from mfapi.in. Do not invent missing history or rebase NAV.
+
+### Run Formation
 
 Run the complete family Formation (the expensive step):
 
@@ -310,18 +554,37 @@ After a successful commit, proceed to Step 6; do not initialize or commit again.
 
 ## 6. LTS — Prepare the transition
 
-**Before replacing a previous plan:** resolve or explicitly retire its orders.
-Record the reason and any remaining action for retired orders; retirement is not settlement.
-Privately archive the old plan, manifest and mapping.
-Move `data/lps/transition_manifest.json` out of the active folder.
-Reset `data/lps/settlement_mapping.csv` to its header only:
+Confirm Step 2 resolved or retired the previous plan and Step 5 committed the current review.
+Never reset an active plan during a same-plan retry. If starting a new plan and a previous manifest still exists, return to Step 2.
+
+### Purchase rules
+
+Edit `data/lps/purchase_constraints.csv` manually.
+Use the scheme/plan ISIN and actual channel's documented rules for each intended purchase.
 
 ```csv
-order_id,actual_folio,actual_units,actual_amount,settled_date,leg
+isin,kind,minimum,increment,increment_basis,verified_on,valid_until,source
+EXAMPLE,INITIAL,500,100,ZERO,2026-10-01,,Illustrative source only
 ```
 
-Never reset either file during reconciliation or same-plan retries.
-Update verified scheme rules; see [Purchase rules](#purchase-rules).
+Kinds: `INITIAL` (first purchase), `ADDITIONAL` (later purchase), `MONTHLY_SIP` (each installment).
+`ZERO` means a multiple of increment at or above minimum.
+`MINIMUM` means minimum plus multiples of increment.
+Record the real verification date, optional expiry and source/channel.
+The example is not a scheme rule.
+
+Check an actual amount at its planned execution date, replacing the example values:
+
+```bash
+python -m lts.runner --as-of YYYY-MM-DD --check-investment ISIN INITIAL 700
+```
+
+Only `COMPLIANT` passes the recorded amount checks.
+It does not confirm AMC eligibility or execution approval.
+Unknown or expired rules, infeasible amounts and displayed rounding residuals need an explicit decision.
+Do not silently round up/down or reallocate money.
+
+### Generate and check the transition
 
 ```bash
 python -m lts.runner --as-of "$AS_OF"
@@ -341,14 +604,14 @@ Review these files before approving the proposal:
 | `execution_playbook.csv` | Planned redemption and reinvestment, with an order ID for each line. |
 | `additional_investment_plan.csv` (if extra capital) | How to invest new lump-sum money. |
 | `monthly_sip_plan.csv` (if monthly budget) | Complete revised monthly SIP plan, not extra SIP alone. Compare with existing mandates. |
+| `tax_preflight_report.txt` | Estimated tax impact for planning and reserving funds; not actual tax assessed or paid. |
+| `manifest.json` | Totals, source/artifact hashes and purchase-rule checks. |
 
 The playbook, additional investment plan and monthly SIP plan include an `as_of` column.
 This is the plan's observation date, not the actual execution date.
 They also show scheme names from local NAV evidence next to their ISINs.
 A blank name means the descriptive metadata is unavailable; verify the ISIN before execution.
 ISIN remains the authoritative identity. No additional input or network request is required.
-| `tax_preflight_report.txt` | Estimated tax impact for planning and reserving funds; not actual tax assessed or paid. |
-| `manifest.json` | Totals, source/artifact hashes and purchase-rule checks. |
 
 Before approving, check:
 
@@ -384,7 +647,7 @@ Do not rerun LTS against the old review after acceptance; Positions have changed
 
 ## 7. External execution and reconciliation
 
-### Execute the approved plan
+### 7.1 Execute the approved plan
 
 The authorized account holders execute the approved plan outside Lakshya:
 
@@ -393,57 +656,15 @@ The authorized account holders execute the approved plan outside Lakshya:
 - Compare the revised recurring plan with existing SIP mandates; establish, change or stop them as needed, not duplicate them.
 - If the committed monthly budget is zero, `monthly_sip_plan.csv` is absent. Confirm the zero total in the manifest and explicitly resolve all existing SIP mandates.
 
-### Reconcile actuals
+### 7.2 Observe and reconcile execution
 
-Do not repeat completed external orders during reconciliation.
-For later observations, obtain updated full-history CAS files for each affected investor.
-Set `AS_OF` to the new **observation** date. Repeat Step 2's relevant CAS imports.
-Do not clean `output/`.
-
-Before valuation, link actual CAS evidence to original order IDs in `data/lps/settlement_mapping.csv`:
-
-```csv
-order_id,actual_folio,actual_units,actual_amount,settled_date,leg
-EXAMPLE,FOLIO1,40,20000,2026-10-05,REDEEM
-EXAMPLE,FOLIO2,90,19800,2026-10-06,PURCHASE
-```
-
-The example is fictitious. Keep the existing header and use actual order IDs.
-Enter positive units and amounts, and the dates recorded in the CAS.
-Include `REDEEM` rows when automatic linkage is ambiguous.
-Leave the redemption amount blank only if it was not recorded.
-One order may have several rows per leg.
-Do not add the same actual transaction twice. Leave unreviewed orders open.
-
-After saving the mapping, run:
-
-```bash
-python -m lps.runner --as-of "$AS_OF"
-```
-
-Check the printed progress and order status in `data/lps/transition_manifest.json`:
-
-| Status | Meaning |
-|---|---|
-| `PENDING` | No planned redemption units observed yet. |
-| `PARTIAL` | Some planned redemption units observed. |
-| `FULFILLED` | Fully redeemed, awaiting explicit closure. |
-| `SETTLED` | Verified purchases and explicit closure. |
-
-Review discrepancies; recorded redemption minus purchase is not automatically tax, charges or cash.
-Once all planned redemption units are observed and actual purchases verified, the family reviews differences.
-Only then append a closure row for the actual order ID, for example:
-
-```csv
-EXAMPLE,,,,,CLOSE
-```
-
-Rerun the same LPS observation command. Confirm the order is `SETTLED`.
-Keep recorded differences; do not erase or adjust evidence to eliminate a warning.
-LPS establishes actual units only from the CAS.
-It can accept an unassigned new holding when its entire history matches the reviewed purchase lineage.
-Resolve other attribution through [Resolve attribution](#resolve-attribution).
-If orders remain open, repeat reconciliation when fresh CAS evidence becomes available.
+Record actual folios and order IDs at execution; retain transaction evidence.
+Do not repeat completed external trades.
+When fresh full-history CAS becomes available, set `AS_OF` to the new observation date and repeat the relevant CAS imports in Step 2.1. Do not clean `output/`.
+For a new annual Formation, observe both investors at a common date.
+Follow [Reconcile actuals](#23-reconcile-actuals) and [Resolve attribution](#24-resolve-attribution) in Step 2.
+Keep open orders until verified settlement or deliberate retirement. Preserve the current manifest and mapping until then.
+If the family adds independent lump-sum money or SIP investments with no redemption, attribute actual holdings through Step 2 instead; do not create fictitious settlement entries.
 
 ## 8. Finish and preserve
 
@@ -470,114 +691,15 @@ Never commit CAS PDFs or passwords. Never push private records to a public repos
 
 Remove a completed Purpose from `purpose.csv` only after observing actual consumption.
 Accept redistribution of remaining units and explicitly release or reallocate its monthly SIP first.
-Choose either funding approach before starting the annual sequence:
-
-- Before Formation, edit `monthly_plan` directly in `purpose.csv` to reflect decided commitments.
-  Set the fulfilled Purpose's commitment to zero and transfer it explicitly to other Purposes.
-  Formation then uses the revised funding baseline and may select different Compositions.
-- During Purpose Staging, release the old commitment into the SIP common pool.
-  Allocate it through staging turns; the selected FINAL Compositions stay frozen.
-
+Use either pre-Formation funding setup (Step 3) or Purpose Staging (Step 4).
+Changing a commitment before Formation can change selected Compositions; staging freezes FINAL.
 Neither approach changes the actual SIP mandates or attributed units.
-Use ordinary review and attribution; Retirement can receive surplus if the family chooses.
+Retirement can receive surplus if the family chooses.
 Never delete a goal just to erase its holdings.
 
 Keep `output/` until the next annual sequence. Discard it then, after preserving required evidence.
 
----
-
-## When something needs attention
-
-### Resolve attribution
-
-Use these commands for ambiguous attribution or deliberate redistribution.
-The review CSV describes all observed units of each affected holding, not just changes.
-Keep investor, folio, ISIN and observation hash unchanged.
-Assign positive units to unique canonical `slice-N` rows and declared Purposes.
-Match the printed observed unit total. Never hand-edit Positions.
-
-**Changed shared holding blocks a CAS import:** for the affected investor, request a review CSV, edit it and retry the same CAS import with the reviewed file. Example for Amma:
-
-```bash
-python -m lps.cas_import.runner input/Amma_CAS.pdf --investor Amma --as-of "$AS_OF" --review-output output/amma_cas_review.csv
-```
-
-Edit the generated CSV, then retry with:
-
-```bash
-python -m lps.cas_import.runner input/Amma_CAS.pdf --investor Amma --as-of "$AS_OF" --attribution output/amma_cas_review.csv
-```
-
-Use the other investor's filename and label if needed.
-Both factual files remain unchanged when ambiguous allocation blocks import.
-
-**Unassigned or residual holdings after observation:** generate a review, edit it, then accept:
-
-```bash
-python -m lps.runner --as-of "$AS_OF" --review-output output/observed_review.csv
-```
-
-Edit the generated CSV, then accept with:
-
-```bash
-python -m lps.runner --as-of "$AS_OF" --attribution output/observed_review.csv
-```
-For deliberate redistribution, add `--review-holding 'INVESTOR|FOLIO|ISIN'` to the review-generation command.
-Replace the three identifiers; repeat the option to select multiple holdings.
-Review files are not overwritten; use a fresh filename if evidence changed.
-Accepted allocations have durable private receipts.
-
-### NAV coverage for additional funds
-
-If any Formation-eligible fund is not currently held, refresh NAV coverage before Formation.
-Run the existing LPS helper from the repository root with the same date:
-
-```bash
-python - "$AS_OF" <<'PY'
-import sys
-from datetime import date
-from pathlib import Path
-from lps.funds_in_scope import load_funds_in_scope
-from lps.nav_engine import ensure_nav_coverage
-
-ensure_nav_coverage(
-    as_of=date.fromisoformat(sys.argv[1]),
-    isins=[fund.isin for fund in load_funds_in_scope()],
-    data_root=Path("data"),
-)
-PY
-```
-
-This fetches missing NAV coverage from mfapi.in. Do not invent missing history or rebase NAV.
-
-### Purchase rules
-
-Edit `data/lps/purchase_constraints.csv` manually.
-Use the scheme/plan ISIN and actual channel's documented rules for each intended purchase.
-
-```csv
-isin,kind,minimum,increment,increment_basis,verified_on,valid_until,source
-EXAMPLE,INITIAL,500,100,ZERO,2026-10-01,,Illustrative source only
-```
-
-Kinds: `INITIAL` (first purchase), `ADDITIONAL` (later purchase), `MONTHLY_SIP` (each installment).
-`ZERO` means a multiple of increment at or above minimum.
-`MINIMUM` means minimum plus multiples of increment.
-Record the real verification date, optional expiry and source/channel.
-The example is not a scheme rule.
-
-Check an actual amount at its planned execution date, replacing the example values:
-
-```bash
-python -m lts.runner --as-of YYYY-MM-DD --check-investment ISIN INITIAL 700
-```
-
-Only `COMPLIANT` passes the recorded amount checks.
-It does not confirm AMC eligibility or execution approval.
-Unknown or expired rules, infeasible amounts and displayed rounding residuals need an explicit decision.
-Do not silently round up/down or reallocate money.
-
-### Recover from an interruption
+## Recover from an interruption
 
 | Problem | What to do |
 |---|---|
@@ -589,7 +711,7 @@ Do not silently round up/down or reallocate money.
 | Review interrupted | Use `review` to inspect/resume the last completed staging turn. Never replay a turn blindly. A partially written commit needs manual recovery from the backup and prior snapshot; ask for help. |
 | Review already committed | Check Step 5's committed publication. Resume at Step 6, or Step 7 after retained attribution was accepted. Reconcile only for orders already executed. Do not repeat `init`, `turn` or `commit`. |
 | Commit refuses non-zero pool | Allocate the remaining capital and/or SIP with another reviewed turn. |
-| LTS refuses old orders | Resolve or explicitly retire and privately archive old manifest and mapping before replacement. Never bypass the guard or attach new execution evidence to an old order. |
+| LTS refuses old orders | Return to Step 2 to reconcile or explicitly retire and archive the previous plan. Never bypass the guard or attach unrelated execution evidence to an old order. |
 
 **If unsure, stop and ask.** Keep the error, inputs and workspace.
 Never alter generated hashes, invent missing evidence or bypass a consistency check.

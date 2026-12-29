@@ -691,8 +691,10 @@ There is no automatic priority or redistribution.
 ## 5. Persistence and recovery
 
 Files have different lifetimes based on their role in the annual cycle.
-Original evidence, factual records, accepted decisions and proposed transitions must survive annual cycles.
-Intermediate calculations and review working state support only the current run.
+`input/` contains externally supplied raw evidence, kept privately.
+`data/` contains durable facts, accepted decisions and enduring configuration.
+`output/` contains the working state of the current exercise, including proposed human inputs.
+A human-written file can be durable or transient depending on its authority.
 The family versions durable outcomes privately.
 
 | Location | Lifetime and authority |
@@ -703,6 +705,13 @@ The family versions durable outcomes privately.
 | `data/lfs/` | Purpose intent, current FINAL archive, reviewed capital, approved Purpose review and manifest. The manifest contains only prepared input and whole-family FINAL provenance. These are durable decisions and hand-off evidence. |
 | `data/lts/` | Durable reviewed materialized slices, cascade explanation and execution playbook. Separate optional investment and monthly plans, tax estimate and manifest. |
 | `output/` | Transient fingerprints, stage/frontier CSVs, per-Purpose evidence, audit/logs, `.runtime`, checkpoints, local review inputs and turn history. |
+
+The Position book combines observed physical facts, accepted Slice attribution and valuation.
+Physical units derive from Transactions; allocation of units among virtual Slices is an accepted decision.
+Only LPS publishes the Position book following observation or explicit acceptance.
+The transition manifest is produced by LTS and updated by LPS with verified execution evidence.
+The settlement mapping supplies human order linkage, not attribution of independent purchases.
+The [Annual Runbook](Lakshya_Annual_Runbook.md) sequences the input and review loops.
 
 The Historical Snapshot preserves the family's completed review in private version history.
 It is not another application or ledger.
