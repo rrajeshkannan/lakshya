@@ -95,9 +95,8 @@ def seed(root):
     (lfs / "purpose.csv").write_text(
         "name,due,desired,monthly_plan\nEducation,2036-09-06,30000,100\nRetirement,2036-09-06,35000,100\n")
     (lps / "purchase_constraints.csv").write_text(
-        "isin,kind,minimum,increment,increment_basis,verified_on,valid_until,source\n"
-        + "".join(f"{isin},{kind},1,0.01,ZERO,2026-09-01,,synthetic\n"
-                  for isin in ("X", "Y") for kind in ("INITIAL", "ADDITIONAL", "MONTHLY_SIP")))
+        "isin,minimum_lumpsum,minimum_sip,minimum_additional\n"
+        "X,1,1,1\nY,1,1,1\n")
     write_rows(lps / "settlement_mapping.csv", MAPPING, [])
     # Strictly increasing histories with different growth, same protection.
     # X is analytically dominant; post-T NAVs are available but excluded from LFS.
@@ -190,7 +189,7 @@ def test_annual_review_transition_and_staggered_execution(workspace):
     assert D(plan["additional_capital"]) == 2000
     assert D(plan["target_capital"]) == 22000
     assert D(plan["monthly_sip_total"]) == 300
-    assert plan["purchase_preflight"]["status"] == "CHECKED_AT_PLAN_DATE"
+    assert plan["purchase_preflight"]["status"] == "CHECKED_MINIMUMS"
     for filename, column, expected in (("additional_investment_plan.csv", "investment_amount", D(1000)),
                                        ("monthly_sip_plan.csv", "monthly_sip_amount", D(150))):
         values = rows(lts / filename)
@@ -436,7 +435,7 @@ def test_lts_reuses_one_executable_proposal(workspace, monkeypatch, capsys):
     orders = payload(transition)["orders"]
     assert len(orders) >= 2
     assert "Redemption orders: " + str(len(orders)) in capsys.readouterr().out
-    assert payload(lts / "manifest.json")["purchase_preflight"]["status"] == "CHECKED_AT_PLAN_DATE"
+    assert payload(lts / "manifest.json")["purchase_preflight"]["status"] == "CHECKED_MINIMUMS"
 
     # Independent file-based recovery adapters still reproduce the publication.
     regenerated = root / "regenerated_playbook.csv"
