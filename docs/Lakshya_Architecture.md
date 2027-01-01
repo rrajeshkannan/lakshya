@@ -614,9 +614,9 @@ It remains a placeholder until LPS observes an actual folio.
 This preserves Purpose-specific acquisition chronology and avoids unnecessary physical trades.
 
 **Can the proposed purchases be made, and what tax might arise?**
-Purchase preflight uses dated human-verified scheme/plan/channel minimums and increments.
-It checks the amount constraints for initial, subsequent and monthly purchases.
-It reports unknown or infeasible amounts and feasible nearby alternatives.
+Purchase preflight uses one operator-maintained row per ISIN for lump-sum, monthly SIP and additional purchase minima.
+It reports missing rules for all FINAL-selected funds and proposed amounts below the applicable minimum.
+It does not check increments, expiry dates or other execution eligibility.
 It never silently rounds or reallocates the approved plan.
 Recheck actual proceeds and constraints at execution.
 

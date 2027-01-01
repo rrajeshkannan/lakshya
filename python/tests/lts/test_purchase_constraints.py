@@ -21,62 +21,70 @@ def rules(tmp_path, rows):
     return p
 
 
-def check(rules, amount, kind="INITIAL", isin="X", as_of=T):
-    return assess_amount(rules, isin=isin, kind=kind, amount=D(amount), as_of=as_of)
+def check(rules, amount, kind="LUMPSUM", isin="X"):
+    return assess_amount(rules, isin=isin, kind=kind, amount=D(amount))
 
 
-def test_minimum_multiples_and_residuals(tmp_path):
-    source = rules(tmp_path, "X,INITIAL,500,100,ZERO,2026-09-01,,AMC terms\n"
-                             "X,ADDITIONAL,250,100,MINIMUM,2026-09-01,,AMC terms\n")
-    loaded = load_purchase_rules(source)
-    result = check(loaded,"475")
-    assert result["status"]=="BELOW_MINIMUM"
-    assert D(result["permitted_at_or_below"])==0
-    assert D(result["extra_if_rounded_up"])==25
-    result = check(loaded,"675")
-    assert result["status"]=="INVALID_MULTIPLE"
-    assert D(result["residual_if_rounded_down"])==75
-    assert D(result["extra_if_rounded_up"])==25
-    assert check(loaded,"700")["status"]=="COMPLIANT"
-    assert check(loaded,"350","ADDITIONAL")["status"]=="COMPLIANT"
-    assert check(loaded,"300","ADDITIONAL")["status"]=="INVALID_MULTIPLE"
-    assert check(loaded,"0")["status"]=="NO_PURCHASE"
+@pytest.mark.parametrize("kind,minimum", [("LUMPSUM", "500"), ("SIP", "100"), ("ADDITIONAL", "250")])
+def test_minimum_for_each_kind(tmp_path, kind, minimum):
+    loaded = load_purchase_rules(rules(tmp_path, "X,500,100,250\n"))
+    threshold = D(minimum)
+    result = check(loaded, str(threshold - D("0.01")), kind)
+    assert result["status"] == "BELOW_MINIMUM"
+    assert D(result["shortfall"]) == D("0.01")
+    assert D(result["minimum"]) == threshold
+    assert check(loaded, minimum, kind)["status"] == "COMPLIANT"
+    # No invented increment restrictions; only the minimum is assessed.
+    assert check(loaded, str(threshold + D("0.01")), kind)["status"] == "COMPLIANT"
+    assert check(loaded, "0", kind)["status"] == "NO_PURCHASE"
 
 
-def test_missing_future_and_expired_rules_are_not_approval(tmp_path):
-    p = rules(tmp_path, "X,INITIAL,500,1,ZERO,2026-09-07,,future\n"
-                        "X,ADDITIONAL,500,1,ZERO,2026-09-01,2026-09-05,expired\n")
-    loaded = load_purchase_rules(p)
-    assert check(loaded,"500")["status"]=="RULE_DATE_REVIEW"
-    assert check(loaded,"500","ADDITIONAL")["status"]=="RULE_DATE_REVIEW"
-    assert check(loaded,"500","MONTHLY_SIP")["status"]=="UNKNOWN_RULE"
-    assert not load_purchase_rules(tmp_path/"missing.csv")
+def test_missing_rules_are_not_approval(tmp_path):
+    assert not load_purchase_rules(tmp_path / "missing.csv")
+    assert check(load_purchase_rules(rules(tmp_path, "")), "500")["status"] == "UNKNOWN_RULE"
+    loaded = load_purchase_rules(rules(tmp_path, "Y,500,100,250\n"))
+    assert check(loaded, "500")["status"] == "UNKNOWN_RULE"
 
 
-@pytest.mark.parametrize("row",[
-    "X,INITIAL,500,0,ZERO,2026-09-01,,source",
-    "X,INITIAL,500,0.001,ZERO,2026-09-01,,source",
-    "X,INITIAL,NaN,1,ZERO,2026-09-01,,source",
-    "X,INITIAL,500,1,ZERO,2026-09-01,,",
-    "X,INITIAL,500,1,ZERO,2026-09-01,2026-08-01,source",
-    "X,INITIAL,500,1,UNKNOWN,2026-09-01,,source",
+@pytest.mark.parametrize("row", [
+    "X,0,100,250", "X,500,-100,250", "X,500,100,0.001",
+    "X,NaN,100,250", "X,500,,250", "X,500,100,abc",
+    ",500,100,250", "X,500,100", "X,500,100,250,extra",
 ])
-def test_bad_rules_fail_closed(tmp_path,row):
+def test_bad_rules_fail_closed(tmp_path, row):
     with pytest.raises(ValueError):
-        load_purchase_rules(rules(tmp_path,row+"\n"))
+        load_purchase_rules(rules(tmp_path, row + "\n"))
 
 
-def test_duplicate_isin_kind_rejected(tmp_path):
-    row="X,INITIAL,500,1,ZERO,2026-09-01,,source\n"
-    with pytest.raises(ValueError,match="duplicate"):
-        load_purchase_rules(rules(tmp_path,row+row))
+def test_duplicate_isin_rejected(tmp_path):
+    row = "X,500,100,250\n"
+    with pytest.raises(ValueError, match="duplicate"):
+        load_purchase_rules(rules(tmp_path, row + row))
+
+
+def test_old_layout_requires_explicit_migration(tmp_path):
+    path = tmp_path / "old.csv"
+    path.write_text("isin,kind,minimum,increment,increment_basis,verified_on,valid_until,source\n")
+    with pytest.raises(ValueError, match="column layout"):
+        load_purchase_rules(path)
+
+
+def test_final_coverage_even_without_purchases(tmp_path):
+    loaded = load_purchase_rules(rules(tmp_path, "X,500,100,250\n"))
+    result = purchase_preflight(rules=loaded, as_of=T, slices=[], additional=[],
+                                monthly=[], selected_isins=["Y", "X", "Y"])
+    assert result["missing_isins"] == ["Y"]
+    assert result["status"] == "REVIEW_REQUIRED"
+    assert result["check_count"] == 0
+    complete = purchase_preflight(rules=loaded, as_of=T, slices=[], additional=[],
+                                  monthly=[], selected_isins=["X"])
+    assert complete["status"] == "NO_PURCHASES"
+    assert complete["missing_isins"] == []
 
 
 def test_all_purchase_paths_and_prospective_folio_sequence(tmp_path):
     loaded=load_purchase_rules(rules(tmp_path,
-        "Y,INITIAL,500,100,ZERO,2026-09-01,,source\n"
-        "Y,ADDITIONAL,100,1,ZERO,2026-09-01,,source\n"
-        "Y,MONTHLY_SIP,500,100,ZERO,2026-09-01,,source\n"))
+        "Y,500,500,100\n"))
     sale=TransitionSlice("Amma","F1","X","Appanna","NEW_FOLIO_B","Y","slice-1","B",
                          TransitionDisposition.REDEEM,False,D(100),D(10),D(60),D(600))
     retained=TransitionSlice("Amma","F2","Y","Amma","F2","Y","slice-1","B",
@@ -88,8 +96,8 @@ def test_all_purchase_paths_and_prospective_folio_sequence(tmp_path):
                               additional=[lump],monthly=[sip],existing_positions=existing)
     rows=result["checks"]
     assert {(r["path"],r["kind"]) for r in rows}=={
-        ("REINVESTMENT","INITIAL"),("REINVESTMENT","ADDITIONAL"),
-        ("ADDITIONAL_CAPITAL","ADDITIONAL"),("MONTHLY_SIP","MONTHLY_SIP")}
+        ("REINVESTMENT","LUMPSUM"),("REINVESTMENT","ADDITIONAL"),
+        ("ADDITIONAL_CAPITAL","ADDITIONAL"),("MONTHLY_SIP","SIP")}
     assert all(r["reference"]=="ORD-001" and r["amount_basis"]=="PLANNING_ESTIMATE"
                and r["execution_recheck_required"] for r in rows if r["path"]=="REINVESTMENT")
     assert result["status"]=="REVIEW_REQUIRED" and result["issue_count"]==1
@@ -111,6 +119,7 @@ def test_runner_manifest_retains_economic_plan_and_hashes_rule_source(tmp_path):
     checked=run_lts_transition(**args,purchase_constraints_path=rule_path)
     assert checked.cascade==baseline.cascade and checked.formation==baseline.formation
     assert checked.purchase_preflight["issue_count"]>0
+    assert checked.purchase_preflight["missing_isins"] == ["AAA", "CCC"]
     written=persist_lts_artifacts(checked,as_of=T.isoformat(),lts_root=tmp_path/"lts")
     manifest=json.loads(written["manifest"].read_text())
     assert manifest["purchase_preflight"]==checked.purchase_preflight

@@ -214,7 +214,7 @@ def run_lts_transition(
             rules=load_purchase_rules(purchase_constraints_path), as_of=valuation_date,
             slices=cascade.slices, additional=cascade.additional_investments,
             monthly=monthly_investments, existing_positions=persisted_positions,
-            playbook=playbook,
+            playbook=playbook, selected_isins={row.isin for row in formation.rows},
         )
     if source_hashes != {name: sha256_file(path) for name, path in sources.items() if path.is_file()}:
         raise ValueError("LTS source evidence changed during planning.")
@@ -462,9 +462,9 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--as-of", help="Optional valuation boundary; normally inferred from LFS summaries.")
     parser.add_argument("--purchase-constraints", type=Path, default=DEFAULT_PURCHASE_CONSTRAINTS_PATH,
-                        help="Dated reviewed scheme rules for the selected execution channel.")
+                        help="Scheme purchase minima for the selected execution channel.")
     parser.add_argument("--check-investment", nargs=3, metavar=("ISIN", "KIND", "AMOUNT"),
-                        help="Check one actual purchase tranche (INITIAL, ADDITIONAL or MONTHLY_SIP); requires --as-of.")
+                        help="Check one actual purchase amount (LUMPSUM, SIP or ADDITIONAL).")
     return parser
 
 
@@ -473,12 +473,12 @@ def main() -> None:
     args = parser.parse_args()
     if args.check_investment:
         isin, kind, raw = args.check_investment
-        if not args.as_of or kind not in KINDS:
-            parser.error("--check-investment requires --as-of and INITIAL, ADDITIONAL or MONTHLY_SIP")
+        if kind not in KINDS:
+            parser.error("--check-investment requires LUMPSUM, SIP or ADDITIONAL")
         result = assess_amount(load_purchase_rules(args.purchase_constraints), isin=isin,
-                               kind=kind, amount=Decimal(raw), as_of=date.fromisoformat(args.as_of))
+                               kind=kind, amount=Decimal(raw))
         print(json.dumps(result, indent=2))
-        outcome(f"Checked one {kind} amount for {isin} at {args.as_of}: {result['status']}.",
+        outcome(f"Checked one {kind} amount for {isin}: {result['status']}.",
                 attention=["This check is not execution approval."] if result["status"] == "COMPLIANT"
                           else ["Amount or scheme evidence needs review before execution."],
                 inspect=[display_path(args.purchase_constraints, PROJECT_ROOT) + " — scheme rules"],
@@ -502,12 +502,14 @@ def main() -> None:
     written = persist_lts_artifacts(result, as_of=inferred_as_of)
     if result.purchase_preflight is not None:
         print(f"Purchase preflight: {result.purchase_preflight['status']}")
+        for isin in result.purchase_preflight["missing_isins"]:
+            print(f"  REVIEW {isin}: missing purchase minima for FINAL-selected fund.")
         for check in result.purchase_preflight["checks"]:
             if check["status"] != "COMPLIANT":
                 print(f"  REVIEW {check['path']} {check['reference']} {check['investor']} "
                       f"{check['isin']} {check['kind']}: {check['amount']} — {check['status']}; "
-                      f"permitted below={check['permitted_at_or_below'] or 'not available'}, "
-                      f"above={check['permitted_at_or_above'] or 'not available'}")
+                      f"minimum={check['minimum'] or 'unknown'}, "
+                      f"shortfall={check['shortfall'] or 'not applicable'}")
     print(f"Lot locks applied: {result.lot_locks_applied}")
     print(f"Positions: {len(result.positions)}")
     print(f"Slices: {len(result.cascade.slices)}")
@@ -538,7 +540,9 @@ def main() -> None:
     if preflight is not None:
         issues = sum(check["status"] != "COMPLIANT" for check in preflight["checks"])
         attention.append(f"Purchase preflight: {len(preflight['checks'])} checks; {issues} need review.")
-        if issues:
+        if preflight["missing_isins"]:
+            attention.append("Missing purchase minima for FINAL funds: " + ", ".join(preflight["missing_isins"]))
+        if issues or preflight["missing_isins"]:
             attention.append("REVIEW_REQUIRED: resolve the flagged scheme rules or amounts before execution.")
     if not result.lot_locks_applied:
         attention.append("Lot locks were not applied; do not execute without reviewing lot evidence.")
