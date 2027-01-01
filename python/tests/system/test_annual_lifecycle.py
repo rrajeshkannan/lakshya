@@ -214,6 +214,15 @@ def test_annual_review_transition_and_staggered_execution(workspace):
     assert all(r["as_of"] == AS_OF and r["source_scheme_name"] == ""
                and r["target_scheme_name"] == "Synthetic Fund X, Direct Growth" for r in playbook)
     assert all(not ({"source_scheme_name", "target_scheme_name", "as_of"} & set(o)) for o in orders)
+    # A new or resumed Formation must stop before touching existing analysis.
+    analysis_paths = [lfs / "purpose_summaries.csv", lfs / "manifest.json",
+                      root / "output" / ".runtime" / "formation_run.json", manifest]
+    before_guard = {p: p.read_bytes() for p in analysis_paths}
+    for options in ((), ("--resume-from", "mission")):
+        stopped = cli(root, "lfs.runner", "--as-of", AS_OF, "--workers", "1",
+                      *options, error="Formation blocked")
+        assert "PENDING" in stopped and "Step 2" in stopped
+        assert {p: p.read_bytes() for p in analysis_paths} == before_guard
     # Explicitly accept virtual re-slicing before physical trades.
     cli(root, "lps.runner", "--as-of", AS_OF, "--accept-retained", sha256_file(lts / "manifest.json"))
     ps, ts = book(root)

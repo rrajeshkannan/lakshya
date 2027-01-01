@@ -12,7 +12,7 @@ import json
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, ROUND_HALF_EVEN
+from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
 from pathlib import Path
 
 from core.hashing import sha256_file
@@ -479,6 +479,31 @@ def _load_manifest(path: Path) -> dict[str, object]:
     return payload
 
 
+def require_no_open_orders(manifest_path: Path = DEFAULT_MANIFEST_PATH) -> None:
+    """Block Formation on unresolved orders without changing reconciliation evidence."""
+    if not manifest_path.exists():
+        return
+    try:
+        orders = _load_manifest(manifest_path)["orders"]
+        ids = [order["order_id"] for order in orders]
+        if any(not isinstance(oid, str) or not oid.strip() for oid in ids):
+            raise ValueError("Blank or invalid transition order ID.")
+        if len(set(ids)) != len(ids):
+            raise ValueError("Duplicate transition order ID.")
+    except (OSError, ValueError, InvalidOperation) as exc:
+        raise ValueError(
+            f"Invalid active transition manifest: {exc} "
+            "Resolve or review and archive it with LPS (annual runbook Step 2) before Formation."
+        ) from exc
+    open_orders = [order for order in orders if order["status"] != SETTLED]
+    if open_orders:
+        details = ", ".join(f"{o['order_id']} ({o['status']})" for o in open_orders)
+        raise ValueError(
+            f"Formation blocked: open transition orders ({len(open_orders)}): {details}. "
+            "Reconcile or explicitly retire and archive them in annual runbook Step 2."
+        )
+
+
 def _validate_order(order: object, index: int, path: Path) -> None:
     if not isinstance(order, dict):
         raise ValueError(f"Transition order {index} in {path} must be an object.")
@@ -514,4 +539,5 @@ def _replace_json(path: Path, payload: dict[str, object]) -> None:
 __all__ = [
     "DEFAULT_MANIFEST_PATH", "DEFAULT_POSITIONS_PATH", "DEFAULT_TRANSACTIONS_PATH",
     "MAPPING_FIELDS", "ORDER_FIELDS", "SETTLED", "ReconciliationResult", "reconcile",
+    "require_no_open_orders",
 ]
