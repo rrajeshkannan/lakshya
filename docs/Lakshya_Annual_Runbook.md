@@ -67,6 +67,8 @@ Use this checklist before running CAS import:
 
 For a first import, let runners create missing generated books; do not invent opening Transactions.
 For a returning family, preserve previously accepted Position attribution, even if it predates the last LTS proposal.
+A previous Position book may contain unselected funds, older Purpose mappings and stale valuations.
+Leave it unchanged: CAS import establishes actual units and LPS refreshes valuations and attribution.
 
 #### Purpose and funding setup
 
@@ -271,6 +273,9 @@ ORD-001,FOLIO2,45,9900,2026-10-08,PURCHASE
 ```
 
 Multiple distinct transactions may share an order ID; never repeat a transaction.
+An omitted PURCHASE row does not lose the investment from CAS, but its order linkage remains unverified.
+LPS cannot infer whether an unlinked purchase belongs to the order; review every intended tranche before CLOSE.
+Without CLOSE, a fully redeemed order remains FULFILLED, even if the purchases have been mapped.
 All purchase tranches for one order must use the same actual target folio.
 Do not force a link if CAS evidence is missing or ambiguous.
 
@@ -367,6 +372,9 @@ python -m lps.runner --as-of "$AS_OF"
 ```
 
 Proceed to Step 3 only when no unresolved attribution or open prior orders remain.
+Before starting or resuming Formation, LFS refuses an invalid active transition manifest or any PENDING, PARTIAL or FULFILLED order.
+A missing manifest, empty order list or all-SETTLED order book passes this check; still archive the old plan before replacement.
+This is a read-only status check, not a substitute for LPS reconciliation or attribution review.
 If new evidence changes the observation date, complete Step 2 at that date for both investors.
 
 ## 3. LFS — Finalize data setup and form the investment plan

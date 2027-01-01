@@ -21,6 +21,7 @@ from lfs.final.compromise_programming import (
 )
 from core.operator_output import display_path, outcome, run_cli
 from core.hashing import sha256_file
+from lps.reconciliation import require_no_open_orders
 from lfs.layout import (
     final_checkpoint_path,
     final_evidence_prefix,
@@ -196,6 +197,9 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    # Check the prior order book before starting or resuming expensive Formation.
+    require_no_open_orders(LFS_DATA_DIR.parent / "lps" / "transition_manifest.json")
+
     configured = run_mission(
         args.as_of,
         resume_from=args.resume_from,
@@ -241,4 +245,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     run_cli(main, root=PROJECT_ROOT, runner="lfs",
-            next_step="Resolve the issue using Step 3; resume or retry Formation before staging.")
+            next_step="Resolve prior-order issues in Step 2, or Formation issues in Step 3; retry before staging.")

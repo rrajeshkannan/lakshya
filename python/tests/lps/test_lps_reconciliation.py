@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from lps.reconciliation import reconcile
+from lps.reconciliation import reconcile, require_no_open_orders
 
 HEADER = "transaction_date,event_type,investor,folio,isin,units,amount,price,source_description\n"
 POSITION_HEADER = "investor,folio,isin,slice,units,nav,market_value,purpose\n"
@@ -46,6 +46,46 @@ def mapping(tmp_path, rows="ORD-001,ACTUAL,62.4,12480,2026-09-08,PURCHASE\nORD-0
 
 def test_missing_manifest(tmp_path):
     assert not reconcile(manifest_path=tmp_path/"missing").manifest_present
+
+
+@pytest.mark.parametrize("status", ["PENDING", "PARTIAL", "FULFILLED"])
+def test_formation_guard_blocks_open_orders_without_writing(tmp_path, status):
+    paths = book(tmp_path, orders=[order(status=status)])
+    before = {p: p.read_bytes() for p in paths.values()}
+    with pytest.raises(ValueError, match=rf"Formation blocked: open transition orders \(1\): ORD-001 \({status}\)"):
+        require_no_open_orders(paths["manifest_path"])
+    assert {p: p.read_bytes() for p in paths.values()} == before
+
+
+def test_formation_guard_allows_missing_empty_and_verified_settled_orders(tmp_path):
+    manifest = tmp_path / "transition_manifest.json"
+    require_no_open_orders(manifest)
+    paths = book(tmp_path, orders=[])
+    require_no_open_orders(manifest)
+    paths = book(tmp_path, transactions=OPENING+REDEMPTION+PURCHASE, positions=SOURCE+TARGET)
+    result = reconcile(**paths, settlement_mapping_path=mapping(tmp_path))
+    assert result.settled == 1
+    before = manifest.read_bytes()
+    require_no_open_orders(manifest)
+    assert manifest.read_bytes() == before
+
+
+@pytest.mark.parametrize("malformed", [
+    "{",
+    json.dumps({"orders": []}),
+    json.dumps({"as_of": "2026-09-06", "manifest_id": "test", "contract_version": 10,
+                "orders": [order(status="UNKNOWN")]}),
+    json.dumps({"as_of": "2026-09-06", "manifest_id": "test", "contract_version": 10,
+                "orders": [order(), order()]}),
+    json.dumps({"as_of": "2026-09-06", "manifest_id": "test", "contract_version": 10,
+                "orders": [order(units_to_redeem="not-a-number")]}),
+])
+def test_formation_guard_refuses_invalid_manifest(tmp_path, malformed):
+    path = tmp_path / "transition_manifest.json"
+    path.write_text(malformed)
+    with pytest.raises(ValueError, match="Invalid active transition manifest"):
+        require_no_open_orders(path)
+    assert path.read_text() == malformed
 
 
 def test_redemption_observed_without_second_debit_or_fabricated_purchase(tmp_path):
